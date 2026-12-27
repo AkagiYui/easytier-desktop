@@ -7,11 +7,11 @@ $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'EasyTie
 $exe = Join-Path $dir 'EasyTier Desktop.exe'
 $uninstaller = Join-Path $dir 'Uninstall.exe'
 $setup = (Get-Item '.\EasyTier-Desktop-*-Setup.exe').FullName
-$expected = (Get-FileHash '.\EasyTier-Desktop-*-Portable.exe').Hash
 $version = (Get-Item $setup).VersionInfo.ProductVersion
 if (!$version -or (Split-Path -Leaf $setup) -ne "EasyTier-Desktop-$version-Windows-x64-Setup.exe") {
     throw 'Setup version does not match its filename'
 }
+$expected = (Get-FileHash ".\EasyTier-Desktop-$version-Windows-x64.exe").Hash
 foreach ($path in @($dir, $key, $menu, $desktop)) {
     if (Test-Path $path) { throw "Expected clean runner, found $path" }
 }

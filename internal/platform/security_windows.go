@@ -12,11 +12,11 @@ import (
 	"unsafe"
 )
 
-const portableBase = `C:\ProgramData`
+const sessionBase = `C:\ProgramData`
 
-// Only set while the portable helper holds the directory handle. Installed
+// Only set while the session helper holds the directory handle. Installed
 // applications continue to walk to the volume root.
-var portableBasePinned atomic.Bool
+var sessionBasePinned atomic.Bool
 
 // SecureDirectory validates both directory ownership and every ancestor's path-replacement rights.
 func SecureDirectory(path string) error {
@@ -41,8 +41,8 @@ func securePath(path string, strictLeaf bool) error {
 		return errors.New("privileged path must be absolute")
 	}
 	anchor := ""
-	if portableBasePinned.Load() {
-		anchor = portableBase
+	if sessionBasePinned.Load() {
+		anchor = sessionBase
 	}
 	return checkPathChain(path, anchor, strictLeaf, checkPathEntry)
 }

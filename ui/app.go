@@ -55,7 +55,7 @@ type App struct {
 	win                                       *mygo.Window
 	cancel                                    context.CancelFunc
 	ctx                                       context.Context
-	test, portable                            bool
+	test                                      bool
 	page                                      string
 	connected, busy                           bool
 	hello                                     Hello
@@ -84,27 +84,18 @@ const (
 )
 
 // Open creates the native window and starts bounded background IPC sampling.
-func Open(client Caller, test bool) *App { return openWindow(client, test, false) }
-
-// OpenPortable opens the encrypted-profile edition without an installed service.
-func OpenPortable(client Caller) *App { return openWindow(client, false, true) }
-
-func openWindow(client Caller, test, portable bool) *App {
+func Open(client Caller, test bool) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	dir, dirErr := preferenceDirectory()
-	title := "EasyTier Desktop"
-	stateKey := "main"
-	if portable {
-		title += " " + version.Desktop
-		stateKey = ""
-	}
+	title := "EasyTier Desktop " + version.Desktop
 	prefs := Preferences{Theme: "system"}
-	var prefErr error
-	if dirErr == nil && !portable {
-		prefs, prefErr = loadPreferences(dir)
+	if dirErr == nil {
+		if stored, err := loadPreferences(dir); err == nil {
+			prefs = stored
+		}
 	}
-	a := &App{client: client, portable: portable, ctx: ctx, cancel: cancel, test: test, page: "overview", preferences: prefs, preferenceDir: dir, sessionID: newSessionID(), theme: appearanceTheme(prefs.Theme, mygo.Theme.IsDark())}
-	if portable {
+	a := &App{client: client, ctx: ctx, cancel: cancel, test: test, page: "overview", preferences: prefs, preferenceDir: dir, sessionID: newSessionID(), theme: appearanceTheme(prefs.Theme, mygo.Theme.IsDark())}
+	if runtime.GOOS != "linux" {
 		a.login = mygo.App
 		a.openAtLogin = a.login.OpenAtLogin()
 		if dirErr == nil {
@@ -118,14 +109,11 @@ func openWindow(client Caller, test, portable bool) *App {
 	if dirErr != nil {
 		a.preferenceDir = ""
 		a.problem = "用户配置目录不可用，窗口设置暂不保存。"
-	} else if !portable {
+	} else {
 		mygo.App.SetWindowStateStore(windowPreferenceStore{dir: dir})
 	}
-	if prefErr != nil && dirErr == nil {
-		a.problem = "本地外观设置损坏，已恢复默认外观；网络配置不受影响。"
-	}
 	a.windowsCaption = runtime.GOOS == "windows"
-	options := mygo.WindowOptions{Title: title, Hidden: a.startup.Hidden, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view),
+	options := mygo.WindowOptions{Title: title, Hidden: a.startup.Hidden, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: "main", Content: ui.View(a.view),
 		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: a.windowsCaption}
 	if runtime.GOOS == "darwin" {
 		options.TitleBarStyle = mygo.TitleBarHiddenInset
@@ -133,7 +121,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	a.win = mygo.NewWindow(options)
 	a.win.OnMaximize(a.win.Invalidate)
 	a.win.OnUnmaximize(a.win.Invalidate)
-	if portable {
+	if runtime.GOOS != "linux" {
 		a.installExitConfirmation()
 		a.installTray()
 	}
@@ -174,7 +162,7 @@ func (a *App) refresh() {
 	}
 	err := a.client.Call(ctx, "Hello", struct{}{}, &hello)
 	if err == nil && hello.Major != protocol.Major {
-		err = errors.New("客户端与系统服务版本不兼容，请使用完整安装包更新")
+		err = errors.New("客户端与网络进程版本不兼容，请重新下载并更新整个应用")
 	}
 	if err == nil {
 		err = a.client.Call(ctx, "Snapshot", struct{}{}, &snap)
@@ -212,12 +200,12 @@ func (a *App) refresh() {
 func friendlyError(err error) string {
 	s := err.Error()
 	switch {
-	case strings.Contains(s, "PORTABLE_HELPER_EXITED"):
-		return "临时网络进程已退出，请根据错误弹窗检查后重新打开应用。"
+	case strings.Contains(s, "HELPER_EXITED"):
+		return "网络进程已退出，请根据错误弹窗检查后重新打开应用。"
 	case strings.Contains(s, "UNAUTHORIZED") || strings.Contains(s, "permission denied"):
-		return "当前账户未获管理授权。请由管理员修复安装或重新授权。"
+		return "当前账户未获管理授权。请重新打开应用并完成授权。"
 	case strings.Contains(s, "VERSION_MISMATCH") || strings.Contains(s, "版本不兼容"):
-		return "客户端与系统服务版本不兼容，请使用完整安装包更新。"
+		return "客户端与网络进程版本不兼容，请重新下载并更新整个应用。"
 	case strings.Contains(s, "EXPORT_TOO_LARGE"):
 		return "导出的 TOML 超过 64 KiB，请精简配置后重试。"
 	case strings.Contains(s, "PORTAL_RESTART"):
@@ -236,15 +224,15 @@ func friendlyError(err error) string {
 	case strings.Contains(s, "CONFIG_INVALID"):
 		return "配置未通过校验。请检查地址、节点协议、私网段及 TOML 中是否有不支持的字段。"
 	case strings.Contains(s, "context deadline") || strings.Contains(s, "OPERATION_TIMEOUT"):
-		return "系统服务响应超时。请稍后刷新状态，避免重复提交。"
+		return "网络进程响应超时。请稍后刷新状态，避免重复提交。"
 	case strings.Contains(s, "SECURITY_BLOCKED"):
 		return "生产启动已阻止。请在设置与关于页查看 Core RPC 认证状态及发布验收要求，勿绕过安全门槛。"
 	case strings.Contains(s, "CORE_UNAVAILABLE"):
 		return "核心暂不可用。请检查安装完整性并查看脱敏日志。"
 	case strings.Contains(s, "dial") || strings.Contains(s, "no such file") || strings.Contains(s, "connection refused"):
-		return "无法连接系统服务。请确认已安装并授权 Helper，然后重新检查。"
+		return "无法连接网络进程。请退出应用后重新打开并完成授权。"
 	default:
-		return "操作未完成，请查看日志或导出诊断后检查系统服务。"
+		return "操作未完成，请查看日志或导出诊断后检查网络进程。"
 	}
 }
 
@@ -358,7 +346,7 @@ func (a *App) saveProfile(reconnect bool) {
 		a.notice = "配置已保存。"
 		if active && r.ConfigPending {
 			a.notice += " 点击「应用并重启」使修改生效。"
-		} else if !active && a.portable {
+		} else if !active {
 			a.notice = "已在本机加密保存。下次打开后可直接连接。"
 		}
 	})
@@ -502,20 +490,15 @@ func (a *App) view(c *ui.Context) {
 				}
 			}
 			ui.Scroll(c.Key("body-" + body)).Grow(1).MinHeight(0).Padding(gutter(c)).Gap(gap).Children(func() {
-				if a.portable && !a.connected && a.connectionStatus == "exited" {
+				if !a.connected && a.connectionStatus == "exited" {
 					a.banner(c, "网络进程已退出", a.connectionProblem, kit.ColorWarning)
-				} else if a.portable && !a.connected {
-					message := "首次启动需解压组件并检查本地连接。如有错误，请关闭窗口后重新启动。"
-					if macPortable {
+				} else if !a.connected {
+					message := "正在检查网络组件，请等待授权完成。"
+					if isMac {
 						message = "请在 macOS 授权框中允许创建虚拟网卡，随后会自动检查网络组件。"
 					}
 					a.banner(c, "等待网络进程启动", message, kit.ColorWarning)
-				} else if !a.connected {
-					message := a.connectionProblem
-					if message == "" {
-						message = "当前信息不是实时状态。请完成安装、授权或修复后重新检查。"
-					}
-					a.banner(c, "系统服务不可用", message, kit.ColorWarning)
+
 				}
 				if a.problem != "" {
 					a.banner(c, "需要处理", a.problem, kit.ColorDanger)
@@ -530,20 +513,17 @@ func (a *App) view(c *ui.Context) {
 					}
 					title, body := operationPresentation(op)
 					title = p.Name + " · " + title
-					if a.portable {
-						body = strings.ReplaceAll(body, "系统服务", "临时网络进程")
-						if !macPortable {
-							body = strings.ReplaceAll(body, "关闭窗口不会取消已提交的操作。", "请等待操作完成后再退出应用。")
-						}
-					}
 					color := kit.ColorSuccess
 					if op.Status == "Failed" || op.Status == "Interrupted" {
 						color = kit.ColorWarning
+						if msg := a.state(p.ID).LastError; strings.HasPrefix(msg, "Windows 虚拟网卡") {
+							body = msg
+						}
 					}
 					a.banner(c, title, body, color)
 				}
 				if a.test {
-					a.banner(c, "隔离验证构建", "此窗口连接 no-TUN 测试 Helper；不会创建虚拟网卡，不代表系统服务或真实 VPN 验收。", kit.ColorWarning)
+					a.banner(c, "隔离验证构建", "此窗口连接 no-TUN 测试进程，不会创建虚拟网卡，不代表网络进程或真实 VPN 验收。", kit.ColorWarning)
 				}
 				switch a.page {
 				case "networks":
@@ -607,9 +587,7 @@ func (a *App) sidebar(c *ui.Context) {
 				label, color = "网络进程就绪", kit.ColorSuccess
 			}
 			kit.Chip(c, kit.ChipOptions{Label: label, Color: color, Icon: lucide.Activity(), Variant: kit.ChipSoft})
-			if a.portable {
-				ui.Text(c, "v"+version.Desktop).FontSize(11).TextColor(t.MutedForeground)
-			}
+			ui.Text(c, "v"+version.Desktop).FontSize(11).TextColor(t.MutedForeground)
 		})
 	})
 }
@@ -740,7 +718,7 @@ func (a *App) networks(c *ui.Context) {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, p.Name).Grow(1).MinWidth(0).FontSize(20).Bold().TextColor(c.Theme().Text).MaxLines(1).Ellipsis("…").Tooltip(p.Name)
-					if a.portable && compactActions {
+					if compactActions {
 						a.networkStartup(c, p)
 					}
 					if pending {
@@ -781,13 +759,13 @@ func (a *App) networks(c *ui.Context) {
 				if action(c, "edit-"+p.ID, "编辑配置", kit.ButtonOutline, lucide.Pencil(), !a.connected || a.busy) {
 					a.edit(p)
 				}
-				if a.portable && action(c, "export-"+p.ID, "导出 TOML", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
+				if action(c, "export-"+p.ID, "导出 TOML", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
 					a.deleting = deleteTarget{}
 					a.exportProfile = p
 					a.confirmExport = true
 				}
 				ui.Spacer(c)
-				if a.portable && !compactActions {
+				if !compactActions {
 					a.networkStartup(c, p)
 				}
 				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || active) {
@@ -813,7 +791,7 @@ func (a *App) networks(c *ui.Context) {
 func (a *App) logs(c *ui.Context) {
 	card(c, func() {
 		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			section(c, "运行日志", "事件在 Helper 内脱敏并限制容量。")
+			section(c, "运行日志", "日志已脱敏，仅保留最近的记录。")
 		})
 		if a.snapshot.LogsTruncated {
 			a.banner(c, "仅展示最近的日志", "为限制响应大小，较早的事件没有包含在当前视图中。", kit.ColorWarning)
@@ -844,34 +822,40 @@ func (a *App) logs(c *ui.Context) {
 
 // settings offers explicit autoconnect, repair guidance and separate product/upstream metadata.
 func (a *App) settings(c *ui.Context) {
-	if a.portable {
+	if runtime.GOOS != "linux" {
 		a.startupSettings(c)
-		card(c, func() {
-			section(c, "EasyTier Desktop · "+portablePlatform(), "网络随应用运行，确认退出后断开所有网络。")
-			if a.tray != nil {
-				hint := "点「收起到托盘」保持后台连接。左键单击托盘图标恢复窗口，右键可断开或退出。"
-				if macPortable {
-					hint = "关闭窗口后，网络保持连接，应用仅显示在菜单栏。点击菜单栏图标可重新打开窗口、查看节点或退出。"
-				}
-				ui.Text(c, hint).FontSize(12)
-			}
-			path, detail := portableStorage()
-			kit.Alert(c, kit.AlertOptions{Title: "本机加密保存", Icon: lucide.ShieldCheck(), Status: kit.ColorInfo, Description: detail})
-			a.detail(c, "存储位置", path)
-			a.detail(c, "桌面端版本", version.Desktop)
-			a.detail(c, "EasyTier 版本", version.Core)
-			status := "等待自检"
-			if a.connected && a.hello.TUNReady && a.hello.RPCAuthenticated {
-				status = "双向认证自检通过"
-			}
-			a.detail(c, "管理接口", status)
-			ui.Text(c, "此版本不会自动添加防火墙放行规则。").FontSize(12)
-			if action(c, "export-settings", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
-				a.exportDiagnostics()
-			}
-		})
-		return
 	}
+	card(c, func() {
+		hint, storage := "网络随应用运行，确认退出后断开所有网络。", "本机加密保存"
+		if runtime.GOOS == "linux" {
+			hint, storage = "网络由 systemd 服务管理。", "本机配置"
+		}
+		section(c, "EasyTier Desktop · "+desktopPlatform(), hint)
+		if a.tray != nil {
+			hint := "点「收起到托盘」保持后台连接。左键单击托盘图标恢复窗口，右键可断开或退出。"
+			if isMac {
+				hint = "关闭窗口后，网络保持连接，应用仅显示在菜单栏。点击菜单栏图标可重新打开窗口、查看节点或退出。"
+			}
+			ui.Text(c, hint).FontSize(12)
+		}
+		path, detail := profileStorage()
+		kit.Alert(c, kit.AlertOptions{Title: storage, Icon: lucide.ShieldCheck(), Status: kit.ColorInfo, Description: detail})
+		if action(c, "copy-storage-path", "复制配置目录路径", kit.ButtonOutline, lucide.Copy(), false) {
+			c.WriteClipboard(path)
+			c.Toast("已复制配置目录路径")
+		}
+		a.detail(c, "桌面端版本", version.Desktop)
+		a.detail(c, "EasyTier 版本", version.Core)
+		status := "等待自检"
+		if a.connected && a.hello.TUNReady && a.hello.RPCAuthenticated {
+			status = "双向认证自检通过"
+		}
+		a.detail(c, "管理接口", status)
+		ui.Text(c, "此版本不会自动添加防火墙放行规则。").FontSize(12)
+		if action(c, "export-settings", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
+			a.exportDiagnostics()
+		}
+	})
 	card(c, func() {
 		section(c, "外观与窗口", "只在本机保存外观和窗口位置，不保存网络密钥或运行状态。")
 		ui.Row(c).Gap(10).Children(func() {
@@ -889,65 +873,7 @@ func (a *App) settings(c *ui.Context) {
 			a.win.SetBounds(bounds)
 		}
 	})
-	card(c, func() {
-		section(c, "系统服务与授权", "安装和修复由受信安装程序完成，桌面界面始终以普通用户运行。")
-		label := "不可用或未授权"
-		if a.connected {
-			label = "已连接"
-		}
-		a.detail(c, "Helper 状态", label)
-		for i, step := range repairGuidance(a.connectionStatus, runtime.GOOS) {
-			ui.Textf(c, "%d. %s", i+1, step).FontSize(12).TextColor(c.Theme().TextMuted)
-		}
-		if action(c, "settings-refresh", "重新检查服务", kit.ButtonOutline, nil, false) {
-			go a.refresh()
-		}
-	})
-	card(c, func() {
-		section(c, "开机自动连接", "只有明确启用的配置才会在机器启动后自动恢复，不依赖打开 GUI。")
-		if len(a.profiles) == 0 {
-			ui.Text(c, "保存网络配置后可设置。").TextColor(c.Theme().TextMuted)
-		}
-		for _, p := range a.profiles {
-			p := p
-			ui.Row(c).FillWidth().Gap(14).Children(func() {
-				ui.Text(c, p.Name).Grow(1)
-				enabled := p.Autoconnect
-				if ui.Switch(c.Key("auto-"+p.ID), &enabled).Label("自动连接 " + p.Name).Disabled(!a.connected || a.busy).Changed() {
-					a.call("SetAutoconnect", map[string]any{"profile_id": p.ID, "enabled": enabled, "expected_revision": p.Revision}, func(json.RawMessage) { a.notice = "自动连接设置已更新。" })
-				}
-			})
-		}
-	})
-	card(c, func() {
-		section(c, "关于 EasyTier Desktop", "产品版本与上游核心版本独立管理。")
-		a.detail(c, "产品版本", placeholder(a.hello.ProductVersion))
-		a.detail(c, "EasyTier 版本", placeholder(a.hello.CoreVersion))
-		mode := "独立 Helper 系统服务"
-		if a.test {
-			mode = "独立 Helper · no-TUN 测试进程"
-		}
-		a.detail(c, "运行模式", mode)
-		auth := "未启用"
-		if !a.connected {
-			auth = "状态未知"
-		} else if a.hello.RPCAuthenticated {
-			auth = "已启用双向认证"
-		}
-		a.detail(c, "管理接口认证", auth)
-		if a.hello.TUNReady {
-			a.detail(c, "构建类型", "Windows x64 个人版 · 本地认证自检通过")
-		} else {
-			a.detail(c, "发布状态", "验证构建 · 尚未通过三平台完整验收")
-		}
-		ui.Text(c, "关闭 GUI 不会停止网络。升级与卸载需要完整安装流程；升级可能造成短暂断网。").FontSize(12).TextColor(c.Theme().TextMuted)
-		if action(c, "export-settings", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
-			a.exportDiagnostics()
-		}
-	})
-	if a.hello.SecurityWarning != "" {
-		a.banner(c, "Core RPC 安全说明", a.hello.SecurityWarning, kit.ColorWarning)
-	}
+
 }
 
 // logTime tolerates unknown server timestamps without discarding valid snapshots.

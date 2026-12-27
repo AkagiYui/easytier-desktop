@@ -1,3 +1,5 @@
+//go:build linux
+
 // EasyTier healthcheck verifies installed Helper IPC readiness without executing Core.
 package main
 

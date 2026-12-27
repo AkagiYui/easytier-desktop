@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestTUNNameIsStableAcrossPackages(t *testing.T) {
+	const id = "00000000000000000000000000000001"
+	const want = "EasyTier-e0cca2965509"
+	if got := TUNName(id); got != want {
+		t.Fatalf("adapter name changed from %q to %q, which changes the Wintun GUID", want, got)
+	}
+	if TUNName("00000000000000000000000000000002") == want {
+		t.Fatal("two profiles share one adapter")
+	}
+}
+
 func TestNodeFixtureDropsConfigAndChecksShape(t *testing.T) {
 	n, e := ParseNode([]byte(`{
   "peer_id": 1, "hostname": "p0-node",

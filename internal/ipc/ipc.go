@@ -34,9 +34,6 @@ type Client struct {
 	seq      atomic.Uint64
 }
 
-// New constructs a local Helper client.
-func New(endpoint string) *Client { return &Client{endpoint: endpoint, connect: dial} }
-
 // Call sends one bounded request on a fresh authenticated connection.
 func (c *Client) Call(ctx context.Context, method string, params any, result any) error {
 	b, err := json.Marshal(params)
@@ -80,18 +77,6 @@ func (c *Client) Call(ctx context.Context, method string, params any, result any
 	return nil
 }
 
-// Serve accepts at most 32 active requests and authorizes before reading bytes.
-func Serve(ctx context.Context, opts Options) error {
-	if opts.Handler == nil {
-		return errors.New("missing IPC handler")
-	}
-	ln, cleanup, err := listen(opts)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	return serveConnections(ctx, opts, ln, authorize)
-}
 func serveConnections(ctx context.Context, opts Options, ln net.Listener, check func(net.Conn, Options) error) error {
 	defer ln.Close()
 	stop := context.AfterFunc(ctx, func() { ln.Close() })

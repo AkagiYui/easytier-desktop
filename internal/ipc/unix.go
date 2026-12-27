@@ -65,5 +65,18 @@ func dial(ctx context.Context, endpoint string) (net.Conn, error) {
 	return c, nil
 }
 
-func HealthEndpoint() string                           { return DefaultEndpoint() }
-func ServeHelper(ctx context.Context, o Options) error { return Serve(ctx, o) }
+// New constructs a local Helper client.
+func New(endpoint string) *Client { return &Client{endpoint: endpoint, connect: dial} }
+
+// Serve accepts at most 32 active requests and authorizes before reading bytes.
+func Serve(ctx context.Context, opts Options) error {
+	if opts.Handler == nil {
+		return errors.New("missing IPC handler")
+	}
+	ln, cleanup, err := listen(opts)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	return serveConnections(ctx, opts, ln, authorize)
+}

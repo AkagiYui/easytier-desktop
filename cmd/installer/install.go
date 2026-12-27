@@ -1,8 +1,10 @@
+//go:build linux
+
 package main
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"easytier.desktop/internal/ipc"
 	"easytier.desktop/internal/platform"
 	"easytier.desktop/internal/protocol"
@@ -15,7 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
+
 	"sync"
 	"time"
 )
@@ -24,40 +26,14 @@ import (
 // Empty development builds cannot install. No environment or command-line override exists.
 var PublisherKey string
 
-// PersonalKey is a per-build Ed25519 public key, never an environment or CLI option.
-var PersonalKey string
-
-func personalKey() []byte {
-	if runtime.GOOS != "windows" || PersonalKey == "" {
-		return nil
-	}
-	key, e := hex.DecodeString(PersonalKey)
-	if e != nil {
-		return []byte{}
-	}
-	return key
-}
-
-// AppleTeamID is the release publisher's Developer ID team identifier, fixed at build time.
-var AppleTeamID string
-var errRebootRequired = errors.New("REBOOT_REQUIRED: service removed; locked recovery files are scheduled for deletion at reboot")
-
 type installPaths struct{ Install, Work, Recovery string }
 
 func locations() installPaths {
-	switch runtime.GOOS {
-	case "windows":
-		return installPaths{`C:\Program Files\EasyTierDesktop`, `C:\ProgramData\EasyTierDesktop\update`, `C:\ProgramData\EasyTierDesktop\update\recovery\easytier-installer.exe`}
-	case "darwin":
-		return installPaths{"/Library/Application Support/EasyTierDesktop/app", "/Library/Application Support/EasyTierDesktop/update", "/Library/Application Support/EasyTierDesktop/update/recovery/easytier-installer"}
-	default:
-		return installPaths{"/opt/easytier-desktop", "/opt/.easytier-desktop-update", "/opt/.easytier-desktop-update/recovery/easytier-installer"}
-	}
+	return installPaths{"/opt/easytier-desktop", "/opt/.easytier-desktop-update", "/opt/.easytier-desktop-update/recovery/easytier-installer"}
 }
 
 // run exposes only finite package-management actions, never executable or state paths.
-func run(args []string) error { return runFrom(args, "") }
-func runFrom(args []string, embeddedRoot string) error {
+func run(args []string) error {
 	action, identity, err := parseAction(args)
 	if err != nil {
 		return err
@@ -68,11 +44,7 @@ func runFrom(args []string, embeddedRoot string) error {
 	p := platform.SystemPaths()
 	loc := locations()
 	if action == "install" || action == "upgrade" || action == "repair" {
-		source := embeddedRoot
-		var e error
-		if source == "" {
-			source, e = sourceRoot()
-		}
+		source, e := sourceRoot()
 		if e != nil {
 			return e
 		}
@@ -105,17 +77,7 @@ func runFrom(args []string, embeddedRoot string) error {
 			}
 		}
 		m := manager()
-		// Only clean up fresh registrations created by this personal installer.
-		// Never discard recovery data for a pending transaction.
-		fresh := false
-		registered := false
 		m.Hooks.Prepared = func(stage string) error {
-			if personalKey() != nil && action == "install" {
-				if _, err := os.Lstat(loc.Install); !os.IsNotExist(err) {
-					return errors.New("安装目录已存在，不能覆盖未识别的安装")
-				}
-				fresh = true
-			}
 			if e := installRecovery(stage, loc.Recovery); e != nil {
 				return e
 			}
@@ -131,24 +93,10 @@ func runFrom(args []string, embeddedRoot string) error {
 			if err := registerRecovery(); err != nil {
 				return err
 			}
-			registered = true
+
 			return nil
 		}
 		if e = m.Apply(source); e != nil {
-			if fresh {
-				_, journalErr := os.Lstat(filepath.Join(loc.Work, "journal.json"))
-				_, installedErr := os.Lstat(loc.Install)
-				if os.IsNotExist(journalErr) && os.IsNotExist(installedErr) {
-					if registered {
-						e = errors.Join(e, nativeUnregister(), unregisterRecovery())
-					}
-					for _, path := range []string{p.Operator, loc.Recovery} {
-						if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-							e = errors.Join(e, err)
-						}
-					}
-				}
-			}
 			return e
 		}
 		fmt.Println("Whole bundle committed after signature, protocol and Core health validation.")
@@ -177,10 +125,6 @@ func runFrom(args []string, embeddedRoot string) error {
 	releaseInstaller := func() { once.Do(unlock) }
 	defer releaseInstaller()
 	if action == "launch" || action == "preflight" {
-		if runtime.GOOS == "windows" {
-			releaseInstaller()
-			return errors.New("launch is reserved for Unix service managers")
-		}
 		if err = prepareDirectory(p.State, false); err != nil {
 			releaseInstaller()
 			return err
@@ -291,9 +235,6 @@ func sourceRoot() (string, error) {
 	return filepath.Dir(filepath.Dir(e)), nil
 }
 func verifyCandidate(root string) error {
-	if key := personalKey(); key != nil {
-		return update.VerifyPersonalBundle(root, key)
-	}
 	if err := update.VerifyBundle(root); err != nil {
 		return err
 	}
@@ -309,7 +250,7 @@ func verifyCandidate(root string) error {
 func manager() *update.Manager {
 	p := platform.SystemPaths()
 	l := locations()
-	return &update.Manager{InstallDir: l.Install, StateDir: p.State, WorkDir: l.Work, Hooks: update.Hooks{PersonalKey: personalKey(), Stop: nativeStop, Start: func() error {
+	return &update.Manager{InstallDir: l.Install, StateDir: p.State, WorkDir: l.Work, Hooks: update.Hooks{Stop: nativeStop, Start: func() error {
 		if e := protectTree(l.Install, true); e != nil {
 			return e
 		}
@@ -348,9 +289,6 @@ func health() error {
 			if e = json.Unmarshal(b, &m); e != nil {
 				return e
 			}
-			if personalKey() != nil && (!h.Authenticated || h.NoTUN || !h.Ready) {
-				return errors.New("Windows 服务未通过 Core、CLI、Wintun 文件校验或本地 RPC 认证自检")
-			}
 			if h.Major != protocol.Major || h.Product != m.Product || h.Core != m.Core.Version || !h.Available || !h.Ready {
 				return errors.New("Helper health rejected: product/protocol/Core/security mismatch")
 			}
@@ -365,9 +303,6 @@ func installRecovery(stage, target string) error {
 		return err
 	}
 	name := "easytier-installer"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
 	source := filepath.Join(stage, "bin", name)
 	in, e := os.Open(source)
 	if e != nil {
@@ -384,8 +319,8 @@ func installRecovery(stage, target string) error {
 	if e != nil {
 		return e
 	}
-	h := sha256.New()
-	_, e = io.Copy(io.MultiWriter(f, h), in)
+
+	_, e = io.Copy(f, in)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -399,16 +334,7 @@ func installRecovery(stage, target string) error {
 	if e = protectFile(target+".next", false); e != nil {
 		return e
 	}
-	if personalKey() != nil {
-		// The source was verified in the administrator-only stage. Recheck the copy.
-		b, err := os.ReadFile(target + ".next")
-		if err != nil {
-			return err
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(b)) != hex.EncodeToString(h.Sum(nil)) {
-			return errors.New("recovery copy checksum mismatch")
-		}
-	} else if e = nativeVerifyExecutable(target + ".next"); e != nil {
+	if e = nativeVerifyExecutable(target + ".next"); e != nil {
 		return e
 	}
 	if e = replaceFile(target+".next", target); e != nil {

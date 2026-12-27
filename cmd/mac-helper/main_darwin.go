@@ -92,7 +92,7 @@ func run() error {
 	if err = platform.SecureDirectory(base); err != nil {
 		return err
 	}
-	lock, err := supervisor.AcquireLock(filepath.Join(base, "EasyTierDesktopPortable.lock"))
+	lock, err := supervisor.AcquireLock(filepath.Join(base, "EasyTierDesktop.lock"))
 	if err != nil {
 		return errors.New("另一网络进程正在运行，请稍后重试")
 	}
@@ -109,7 +109,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	profiles, err := configstore.OpenPortable(uid)
+	profiles, err := configstore.OpenSession(uid)
 	if err != nil {
 		return fmt.Errorf("无法读取本机加密配置，原文件已保留。%w", err)
 	}
@@ -144,5 +144,5 @@ func run() error {
 			}
 		}
 	}()
-	return ipc.ServePortable(ctx, pid, ipc.Options{Endpoint: filepath.Join(root, "helper.sock"), AllowedUID: uid, Handler: s.Handle})
+	return ipc.ServeSession(ctx, pid, ipc.Options{Endpoint: filepath.Join(root, "helper.sock"), AllowedUID: uid, Handler: s.Handle})
 }

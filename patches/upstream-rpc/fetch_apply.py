@@ -2,10 +2,9 @@
 """Fetch a fixed archive, verify its digest, apply the reviewed local patch."""
 import sys,hashlib,json,pathlib,subprocess,tarfile,tempfile,urllib.request
 root=pathlib.Path(__file__).resolve().parent
-if sys.argv[1:]==['--portable']:
- sys.path.insert(0, str(root.parents[1]/'scripts'))
- from desktop_version import PATCHES
- root=PATCHES
+sys.path.insert(0, str(root.parents[1]/'scripts'))
+from desktop_version import PATCHES
+root=PATCHES
 meta=json.loads((root/'provenance.json').read_text());dest=root/'source'
 if dest.exists():raise SystemExit('source directory already exists; use an empty build workspace')
 patch=root/'rpc-auth-v1.patch'

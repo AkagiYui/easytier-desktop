@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -167,6 +168,13 @@ func TestConcurrentCores(t *testing.T) {
 	wait(a, "Running")
 	if e := s.Close(); e != nil {
 		t.Fatal(e)
+	}
+	if runtime.GOOS != "linux" {
+		s = open()
+		if s.Snapshot().Networks[a.ID].DesiredState == "Running" || s.Snapshot().Networks[b.ID].DesiredState == "Running" {
+			t.Fatal("previous manual connections were replayed")
+		}
+		return
 	}
 	s = open()
 	wait(a, "Running")

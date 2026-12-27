@@ -7,8 +7,6 @@ import (
 	"net"
 )
 
-// DefaultEndpoint is fixed by the LaunchDaemon installation contract.
-func DefaultEndpoint() string { return "/var/run/easytier-desktop/helper.sock" }
 func peerUID(c net.Conn) (uint32, error) {
 	raw, err := c.(*net.UnixConn).SyscallConn()
 	if err != nil {

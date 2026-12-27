@@ -14,10 +14,7 @@ func TestVersionPins(t *testing.T) {
 	if !stable.MatchString(Desktop) || !stable.MatchString(Core) {
 		t.Fatalf("expected stable versions, got desktop %q and core %q", Desktop, Core)
 	}
-	file := "../../build/lock.json"
-	if Portable {
-		file = "../../patches/upstream-rpc/v" + Core + "/provenance.json"
-	}
+	file := "../../patches/upstream-rpc/v" + Core + "/provenance.json"
 	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -28,15 +25,20 @@ func TestVersionPins(t *testing.T) {
 			Minor int `json:"minor"`
 		} `json:"helper_protocol"`
 		Version string `json:"version"`
-		Core    string `json:"easytier_version"`
 	}
 	if err = json.Unmarshal(b, &pin); err != nil {
 		t.Fatal(err)
 	}
-	if !Portable && (pin.Helper.Major != protocol.Major || pin.Helper.Minor != protocol.Minor) {
-		t.Fatalf("%s does not match helper protocol %d.%d", file, protocol.Major, protocol.Minor)
-	}
-	if Portable && pin.Version != Core || !Portable && pin.Core != Core {
+	if pin.Version != Core {
 		t.Fatalf("%s does not match core %s", file, Core)
 	}
+	file = "../../build/lock.json"
+	b, err = os.ReadFile(file)
+	if err != nil || json.Unmarshal(b, &pin) != nil {
+		t.Fatal("invalid protocol lock")
+	}
+	if pin.Helper.Major != protocol.Major || pin.Helper.Minor != protocol.Minor {
+		t.Fatalf("%s does not match helper protocol %d.%d", file, protocol.Major, protocol.Minor)
+	}
+
 }

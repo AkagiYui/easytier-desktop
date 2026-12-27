@@ -27,12 +27,16 @@ import (
 	"easytier.desktop/internal/version"
 )
 
-// TUNPrefix separates portable and installed Windows adapters.
-var TUNPrefix = "EasyTierDesktop"
+// EasyTier derives the Windows device GUID from this name. Keep it independent
+// of the package, application version and editable network name.
+func TUNName(profileID string) string {
+	sum := sha256.Sum256([]byte(profileID))
+	return "EasyTier-" + hex.EncodeToString(sum[:6])
+}
 
 func (a *Adapter) NoTUN() bool { return a.noTUN }
 
-// WindowsManifestSHA256 is pinned by the personal build, independently of the installed files.
+// WindowsManifestSHA256 is pinned by the desktop build.
 var WindowsManifestSHA256 string
 
 // DarwinManifestSHA256 is set only on the bundled macOS network helper.
@@ -98,14 +102,15 @@ func (a *Adapter) Verify() error {
 	if json.Unmarshal(b, &m) != nil {
 		return errors.New("binary manifest invalid")
 	}
-	if m.EasyTier != nil {
-		m = *m.EasyTier
+	if m.EasyTier == nil {
+		return errors.New("missing EasyTier manifest")
 	}
+	m = *m.EasyTier
 	if strings.TrimPrefix(m.Version, "v") != version.Core {
 		return errors.New("fixed upstream version mismatch")
 	}
 	hashes := map[string]string{a.core: m.Core, a.cli: m.CLI}
-	if runtime.GOOS == "darwin" && a.trusted && DarwinManifestSHA256 != "" {
+	if runtime.GOOS == "darwin" && a.trusted {
 		if m.RPCAuthProtocol != "stdin-v1" || m.PatchRevision != "rpc-auth-v1" || fmt.Sprintf("%x", sha256.Sum256(b)) != DarwinManifestSHA256 {
 			return errors.New("authenticated macOS Core manifest mismatched")
 		}
@@ -135,7 +140,7 @@ func (a *Adapter) Verify() error {
 			return errors.New("binary integrity mismatch")
 		}
 	}
-	if m.RPCAuthProtocol != "" && (m.RPCAuthProtocol != "stdin-v1" || m.PatchRevision != "rpc-auth-v1") {
+	if m.RPCAuthProtocol != "stdin-v1" || m.PatchRevision != "rpc-auth-v1" {
 		return errors.New("unknown RPC authentication patch")
 	}
 	a.authMu.Lock()
@@ -226,43 +231,41 @@ func (a *Adapter) Start(ctx context.Context, configPath, rpc, device string, log
 	if !a.noTUN && !a.CanUseTUN() {
 		return nil, errors.New("TUN requires a verified platform build")
 	}
-	args := []string{"--disable-env-parsing", "--config-file", configPath, "--rpc-portal", rpc}
+	args := []string{"--disable-env-parsing", "--config-file", configPath, "--rpc-portal", rpc, "--disable-upnp", "true"}
 	if a.noTUN {
-		args = append(args, "--no-tun", "true", "--no-listener", "--disable-upnp", "true", "--stun-servers", "--tcp-stun-servers", "--stun-servers-v6")
-	}
-	if !a.noTUN && runtime.GOOS == "darwin" {
-		args = append(args, "--disable-upnp", "true")
-	} else if !a.noTUN {
+		args = append(args, "--no-tun", "true", "--no-listener", "--stun-servers", "--tcp-stun-servers", "--stun-servers-v6")
+	} else if runtime.GOOS != "darwin" {
 		if device == "" {
 			return nil, errors.New("missing network device name")
 		}
 		args = append(args, "--dev-name", device)
-		if TUNPrefix == "EasyTierPortable" {
-			args = append(args, "--disable-upnp", "true")
-		}
 	}
 	cmd := a.command(ctx, a.core, args...)
+	if runtime.GOOS == "windows" && !a.noTUN {
+		cmd.Env = append(cmd.Env, "RUST_LOG=CORE=info,easytier_core::instance::manager=info,wintun=warn")
+	}
 	var token []byte
 	var control io.WriteCloser
-	if a.SecureRPC() {
-		token = make([]byte, 32)
-		if _, e := rand.Read(token); e != nil {
-			return nil, errors.New("RPC credential entropy unavailable")
+	if !a.SecureRPC() {
+		return nil, errors.New("authenticated Core required")
+	}
+	token = make([]byte, 32)
+	if _, e := rand.Read(token); e != nil {
+		return nil, errors.New("RPC credential entropy unavailable")
+	}
+	a.authMu.Lock()
+	a.tokens[rpc] = token
+	a.authMu.Unlock()
+	cmd.Env = append(cmd.Env, "EASYTIER_DESKTOP_RPC_AUTH=stdin-v1")
+	if runtime.GOOS == "windows" {
+		pipe, err := cmd.StdinPipe()
+		if err != nil {
+			a.releaseToken(rpc, token)
+			return nil, err
 		}
-		a.authMu.Lock()
-		a.tokens[rpc] = token
-		a.authMu.Unlock()
-		cmd.Env = append(cmd.Env, "EASYTIER_DESKTOP_RPC_AUTH=stdin-v1")
-		if runtime.GOOS == "windows" {
-			pipe, err := cmd.StdinPipe()
-			if err != nil {
-				a.releaseToken(rpc, token)
-				return nil, err
-			}
-			control = pipe
-		} else {
-			cmd.Stdin = bytes.NewReader(token)
-		}
+		control = pipe
+	} else {
+		cmd.Stdin = bytes.NewReader(token)
 	}
 	cmd.Stdout = logSink
 	cmd.Stderr = logSink
@@ -341,17 +344,18 @@ func (a *Adapter) query(ctx context.Context, rpc, instance, verb string) ([]byte
 		args = append(args, map[string]string{"node": "info", "peer": "list", "stats": "show"}[verb])
 	}
 	cmd := a.command(ctx, a.cli, args...)
-	if a.SecureRPC() {
-		a.authMu.Lock()
-		token := append([]byte(nil), a.tokens[rpc]...)
-		a.authMu.Unlock()
-		if len(token) != 32 {
-			return nil, errors.New("RPC credential unavailable")
-		}
-		defer clear(token)
-		cmd.Env = append(cmd.Env, "EASYTIER_DESKTOP_RPC_AUTH=stdin-v1")
-		cmd.Stdin = bytes.NewReader(token)
+	if !a.SecureRPC() {
+		return nil, errors.New("authenticated CLI required")
 	}
+	a.authMu.Lock()
+	token := append([]byte(nil), a.tokens[rpc]...)
+	a.authMu.Unlock()
+	if len(token) != 32 {
+		return nil, errors.New("RPC credential unavailable")
+	}
+	defer clear(token)
+	cmd.Env = append(cmd.Env, "EASYTIER_DESKTOP_RPC_AUTH=stdin-v1")
+	cmd.Stdin = bytes.NewReader(token)
 	var out capped
 	out.limit = 1 << 20
 	cmd.Stdout = &out

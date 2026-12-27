@@ -3,66 +3,14 @@
 package platform
 
 import (
-	"context"
 	"errors"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc"
+
 	"os"
 	"unsafe"
 )
 
-type serviceHandler struct {
-	run func(context.Context) error
-	err error
-}
-
-func (h *serviceHandler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s <- svc.Status{State: svc.StartPending}
-	done := make(chan error, 1)
-	go func() { done <- h.run(ctx) }()
-	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
-	for {
-		select {
-		case err := <-done:
-			h.err = err
-			if err != nil {
-				return true, 1
-			}
-			return false, 0
-		case c := <-r:
-			switch c.Cmd {
-			case svc.Interrogate:
-				s <- c.CurrentStatus
-			case svc.Stop, svc.Shutdown:
-				s <- svc.Status{State: svc.StopPending}
-				cancel()
-			}
-		}
-	}
-}
-
-// RunService refuses interactive execution and integrates with the SCM.
-func RunService(run func(context.Context) error) error {
-	ok, err := svc.IsWindowsService()
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("Helper requires Windows Service installation")
-	}
-	if err = BindChildJob(); err != nil {
-		return err
-	}
-	h := &serviceHandler{run: run}
-	if err = svc.Run("EasyTierDesktop", h); err != nil {
-		return err
-	}
-	return h.err
-}
-
-// Lock reserves a single kernel object for the system service lifetime.
+// Lock reserves a single kernel object for the desktop session.
 func Lock(_ string) (func(), error) {
 	name, _ := windows.UTF16PtrFromString(`Global\EasyTierDesktopHelper-v1`)
 	h, err := windows.CreateMutex(nil, false, name)

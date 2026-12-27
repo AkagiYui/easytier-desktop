@@ -134,7 +134,7 @@ func (a *App) validateDraft() draftErrors {
 	switch {
 	case p.DHCP && ip != "":
 		e.ip = "自动分配与固定 IPv4 地址不能同时使用"
-	case !p.DHCP && ip == "" && (a.portable || a.hello.TUNReady):
+	case !p.DHCP && ip == "":
 		e.ip = "请填写 IPv4 地址或开启自动分配"
 	case ip != "" && !domain.ValidVirtualIPv4(ip):
 		e.ip = "请填写 IPv4，可带 /8 到 /31 前缀"

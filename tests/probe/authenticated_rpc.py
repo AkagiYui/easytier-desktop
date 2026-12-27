@@ -2,7 +2,7 @@
 """Real patched-Core auth regression; no TUN, external peers, STUN, UPnP or DNS."""
 import hashlib,hmac,json,os,pathlib,socket,struct,subprocess,tempfile,time,uuid,select,threading
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-BIN=ROOT/'patches/upstream-rpc/bin/linux-amd64'
+BIN=ROOT/'patches/upstream-rpc'/('v'+(ROOT/'internal/version/core.txt').read_text().strip())/'bin/linux-amd64'
 CORE=BIN/'easytier-core';CLI=BIN/'easytier-cli';ORIGINAL=ROOT/'resources/easytier/linux-amd64/easytier-cli'
 original_version=subprocess.check_output([str(ORIGINAL),'--version'],text=True).strip()
 assert '+rpc-auth' not in original_version, 'original CLI control must remain unmodified'

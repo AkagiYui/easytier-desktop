@@ -14,7 +14,7 @@ import (
 )
 
 // Guard each handle through TerminateJobObject so Wait cannot close and
-// recycle it between lookup and termination during portable shutdown.
+// recycle it between lookup and termination during session shutdown.
 var jobsMu sync.Mutex
 var jobs = make(map[*exec.Cmd]windows.Handle)
 

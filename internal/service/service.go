@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 	"easytier.desktop/internal/coreadapter"
 	"easytier.desktop/internal/diagnostics"
 	"easytier.desktop/internal/domain"
-	"easytier.desktop/internal/platform"
+
 	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/supervisor"
 	"easytier.desktop/internal/version"
@@ -33,7 +34,7 @@ const SecurityWarning = "Core RPC 无本地身份认证；生产连接已阻断�
 type Options struct {
 	StateDir, BinaryDir string
 	NoTUN, Trusted      bool
-	// Portable profiles outlive the disposable runtime state.
+	// Encrypted profiles outlive the disposable runtime state.
 	Profiles *configstore.Store
 }
 
@@ -65,19 +66,21 @@ type cached struct {
 	Hash     string          `json:"hash"`
 	Response json.RawMessage `json:"response"`
 }
-type desired struct {
-	Networks map[string]bool `json:"networks"`
-	BootID   string          `json:"boot_id"`
-}
 
 // New opens protected state, acquires the exclusive helper lock and starts background sampling.
 func New(opts Options) (*Service, error) {
-	store, e := configstore.New(opts.StateDir)
+	var e error
+	store := opts.Profiles
+	if store == nil {
+		if opts.Trusted && runtime.GOOS != "linux" {
+			return nil, errors.New("missing desktop profile store")
+		}
+		store, e = configstore.New(opts.StateDir)
+	} else {
+		e = os.MkdirAll(opts.StateDir, 0700)
+	}
 	if e != nil {
 		return nil, e
-	}
-	if opts.Profiles != nil {
-		store = opts.Profiles
 	}
 	if opts.Trusted {
 		if e := coreadapter.VerifyTrustedPath(opts.StateDir); e != nil {
@@ -102,7 +105,7 @@ func New(opts Options) (*Service, error) {
 			s.log("error", "Core 和 CLI 本地认证自检失败")
 		}
 	}
-	s.log("info", "Helper 已启动，等待操作")
+	s.log("info", "网络进程已启动，等待操作")
 	if e = readPrivateJSON(filepath.Join(opts.StateDir, "requests.json"), 2<<20, &s.requests); e != nil || s.requests == nil || len(s.requests) > 256 {
 		s.cancel()
 		if s.journal != nil {
@@ -206,7 +209,7 @@ func (s *Service) Close() error {
 	s.unlock()
 	return e
 }
-func bootID() string { return platform.BootIdentity() }
+
 func decode(raw json.RawMessage, out any) error {
 	if len(raw) == 0 {
 		raw = []byte("{}")
@@ -367,9 +370,6 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if decode(r.Params, &p) != nil {
 			return bad()
 		}
-		if !version.Portable && !p.Profile.Features.Empty() {
-			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要便携版")
-		}
 		var keys configstore.FeatureKeys
 		if len(r.Params) > 64<<10 && p.Import == "" {
 			return bad()
@@ -452,9 +452,6 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		profile, _, e := configstore.Import(p.TOML)
 		if e != nil {
 			return errResponse(r.ID, e)
-		}
-		if !version.Portable && !profile.Features.Empty() {
-			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要便携版")
 		}
 		return ok(map[string]any{"profile": profile, "warnings": []string{"预览不会连接网络，密钥留空时沿用导入的密钥。"}})
 	case "SetAutoconnect":
@@ -713,7 +710,7 @@ func (s *Service) securityWarning() string {
 		return ""
 	}
 	if s.opts.Trusted && s.adapterErr != nil {
-		return "核心文件校验或管理接口自检失败，请使用完整安装包修复。"
+		return "核心文件校验或管理接口自检失败，请重新下载应用。"
 	}
 	if s.adapter != nil && s.adapter.SecureRPC() {
 		return "已启用双向管理接口认证；生产连接仍受发布门槛阻断，签名、TUN及平台实机验收未完成。"

@@ -1,3 +1,5 @@
+//go:build linux
+
 // EasyTier Desktop Helper is installed as the one independent system service.
 package main
 

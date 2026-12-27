@@ -49,9 +49,11 @@ type Store struct {
 	profiles        map[string]domain.Profile
 	secrets         map[string]string
 	generation      string
+	adapters        map[string]string
 	commitProtected func([]byte, []byte) error
 }
 type disk struct {
+	Adapters map[string]string         `json:"adapters,omitempty"`
 	Schema   int                       `json:"schema"`
 	Profiles map[string]domain.Profile `json:"profiles"`
 }
@@ -101,6 +103,7 @@ func New(dir string) (*Store, error) {
 	if (s.generation != "" && (d.Schema != 1 || d.Profiles == nil)) || (d.Schema != 0 && d.Schema != 1) {
 		return nil, errors.New("unsupported configuration schema")
 	}
+	s.adapters = d.Adapters
 	if d.Profiles != nil {
 		s.profiles = d.Profiles
 	}
@@ -181,7 +184,13 @@ func (s *Store) persist(p map[string]domain.Profile, secrets map[string]string) 
 	if len(p) > 64 {
 		return ErrInvalid
 	}
-	pb, e := json.Marshal(disk{Schema: 1, Profiles: p})
+	adapters := make(map[string]string)
+	for id, seed := range s.adapters {
+		if _, ok := p[id]; ok {
+			adapters[id] = seed
+		}
+	}
+	pb, e := json.Marshal(disk{Schema: 1, Profiles: p, Adapters: adapters})
 	if e != nil {
 		return e
 	}
@@ -369,6 +378,7 @@ func (s *Store) Delete(id string, revision uint64) error {
 	}
 	s.profiles = np
 	s.secrets = ns
+	delete(s.adapters, id)
 	return nil
 }
 
@@ -635,7 +645,7 @@ func (keys FeatureKeys) encode(p domain.Profile, secret, instanceID string, runt
 		peers = append(peers, map[string]string{"uri": uri})
 	}
 	// Windows cannot route loopback traffic through a physical NIC. Keep
-	// explicitly local-only profiles, including the portable test, on the host.
+	// explicitly local-only profiles, including the desktop test, on the host.
 	endpoints := append(append([]string{}, p.Listeners...), p.Peers...)
 	local := runtime && len(endpoints) > 0
 	for _, endpoint := range endpoints {

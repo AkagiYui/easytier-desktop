@@ -25,7 +25,6 @@ var ErrRollbackBlocked = errors.New("rollback blocked; service stop failed and r
 
 // Hooks are the installer-owned service operations; callers cannot supply commands via IPC.
 type Hooks struct {
-	PersonalKey         []byte // optional per-build public key, supplied by the Windows installer only
 	Stop, Start, Health func() error
 	Verify              func(string) error
 	Prepared            func(string) error
@@ -45,17 +44,7 @@ type journal struct {
 
 // VerifyBundle rejects incomplete, symlinked or unsigned-for-release candidate layouts.
 // SHA256SUMS checks consistency, not authenticity; ReleaseReady is a release engineering gate.
-func VerifyBundle(root string) error { return verifyBundle(root, nil) }
-
-// VerifyPersonalBundle requires an independently pinned signing key. Personal builds
-// are never marked release_ready and cannot be installed by the release installer.
-func VerifyPersonalBundle(root string, key []byte) error {
-	if len(key) != ed25519.PublicKeySize {
-		return errors.New("personal signing key missing")
-	}
-	return verifyBundle(root, key)
-}
-func verifyBundle(root string, key []byte) error {
+func VerifyBundle(root string) error {
 	b, err := readRegular(filepath.Join(root, "manifest.json"), 64<<10)
 	if err != nil {
 		return err
@@ -70,14 +59,7 @@ func verifyBundle(root string, key []byte) error {
 	if err = json.Unmarshal(b, &meta); err != nil {
 		return err
 	}
-	if key != nil {
-		if meta.ReleaseReady || meta.Channel != "personal" || meta.Target != "windows-amd64" || meta.CoreFlavor != "rpc-auth-v1" {
-			return errors.New("expected authenticated Windows personal build")
-		}
-		if err = VerifySignature(root, key); err != nil {
-			return err
-		}
-	} else if !meta.ReleaseReady {
+	if !meta.ReleaseReady {
 		return errors.New("SECURITY_BLOCKED: release gate is closed; Core RPC isolation and native platform acceptance are required")
 	}
 	if meta.ProductVersion == "" {
@@ -111,18 +93,8 @@ func verifyBundle(root string, key []byte) error {
 		return err
 	}
 	required := []string{"manifest.json", "bin/manifest.json", "bin/easytier-installer", "bin/easytier-helper", "bin/easytier-core", "bin/easytier-cli", "bin/easytier-desktop", "bin/easytier-healthcheck"}
-	if key != nil {
-		if entries["bin/wintun.dll"] == "" {
-			return errors.New("missing Windows TUN driver")
-		}
-		for _, n := range required[2:] {
-			if entries[n+".exe"] == "" {
-				return fmt.Errorf("missing Windows executable %s", n)
-			}
-		}
-	}
 	for _, n := range required {
-		if entries[n] == "" && entries[n+".exe"] == "" {
+		if entries[n] == "" {
 			return fmt.Errorf("missing bundled file %s", n)
 		}
 	}
@@ -202,7 +174,7 @@ func (m *Manager) Apply(candidate string) error {
 	if err := copyTree(candidate, stage, false); err != nil {
 		return err
 	}
-	if err := verifyBundle(stage, m.Hooks.PersonalKey); err != nil {
+	if err := VerifyBundle(stage); err != nil {
 		os.RemoveAll(stage)
 		return err
 	}

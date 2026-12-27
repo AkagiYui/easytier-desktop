@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	defer os.RemoveAll(root)
-	if macPortable {
+	if isMac {
 		os.Setenv("HOME", root)
 	} else {
 		os.Setenv("AppData", root)
@@ -75,13 +75,13 @@ func TestMain(m *testing.M) {
 	var a *App
 	mygo.App.WhenReady(func() {
 		client := &trayTestClient{}
-		a = OpenPortable(client)
+		a = Open(client, false)
 		time.AfterFunc(time.Second, func() {
 			a.win.Update(func() {
 				if !a.startup.Hidden || a.win.IsVisible() || a.foreground.Load() || a.tray == nil {
 					panic("expected tray-only launch")
 				}
-				if macPortable && mygo.App.ActivationPolicy() != mygo.ActivationPolicyAccessory {
+				if isMac && mygo.App.ActivationPolicy() != mygo.ActivationPolicyAccessory {
 					panic("Dock should be hidden at launch")
 				}
 				fmt.Println("PASS hidden startup")
@@ -93,7 +93,7 @@ func TestMain(m *testing.M) {
 				menu := a.trayMenu()
 				a.tray.SetMenu(menu)
 				b := a.tray.Bounds()
-				if macPortable {
+				if isMac {
 					a.win.Close()
 					if a.confirmExit || a.tray == nil || mygo.App.ActivationPolicy() != mygo.ActivationPolicyAccessory {
 						panic("close should leave only the menu bar item")
@@ -119,7 +119,7 @@ func TestMain(m *testing.M) {
 						item.Click(item, nil)
 					}
 				}
-				if macPortable && mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
+				if isMac && mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
 					panic("Dock not restored")
 				}
 				if a.page != "nodes" || (interactive && !a.win.IsVisible()) || a.ctx.Err() != nil {
@@ -131,7 +131,7 @@ func TestMain(m *testing.M) {
 				p.DHCP = true
 				a.edit(p)
 				a.draft.Hostname = "test-device"
-				if macPortable {
+				if isMac {
 					a.win.Close()
 					if a.confirmExit || a.win.IsVisible() || !a.dirty() || a.ctx.Err() != nil {
 						panic("close did not retain draft in background")
@@ -160,7 +160,7 @@ func TestMain(m *testing.M) {
 							panic("save and reconnect failed: " + a.problem)
 						}
 						fmt.Println("PASS save then restart with returned revision")
-						if macPortable {
+						if isMac {
 							a.win.Close()
 						} else {
 							a.win.Hide()
@@ -168,7 +168,7 @@ func TestMain(m *testing.M) {
 						items := menu.Items()
 						items[len(items)-1].Click(nil, nil)
 						a.win.Update(func() {
-							if macPortable && (!a.win.IsVisible() || mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular) {
+							if isMac && (!a.win.IsVisible() || mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular) {
 								panic("background quit must show the confirmation window and Dock")
 							}
 							if !a.confirmExit || a.ctx.Err() != nil || a.exitApproved {

@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestPortableTrayIcon(t *testing.T) {
-	data, err := portableIcon()
+func TestDesktopTrayIcon(t *testing.T) {
+	data, err := trayIcon()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,12 +32,12 @@ func TestPortableTrayIcon(t *testing.T) {
 	}
 }
 
-func TestPortableTrayState(t *testing.T) {
+func TestDesktopTrayState(t *testing.T) {
 	a := peerExample()
 	a.tray = new(mygo.Tray)
-	a.windowsCaption = !macPortable
+	a.windowsCaption = !isMac
 	tt := ui.NewTester(a.view, 900, 600)
-	if tt.HasText(trayLabel) == macPortable || tt.HasText("收起到菜单栏") {
+	if tt.HasText(trayLabel) == isMac || tt.HasText("收起到菜单栏") {
 		t.Fatal("unexpected tray button")
 	}
 	if !tt.HasText("网络进程就绪") || tt.HasText("退出则断网") || tt.HasText("退出后断网，保留配置") {

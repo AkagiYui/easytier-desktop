@@ -6,6 +6,7 @@ import (
 	"github.com/Cyenoch/mygoui/overlay"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"runtime"
 )
 
 // macOS distinguishes closing a window from quitting the application.
@@ -14,7 +15,7 @@ func (a *App) installExitConfirmation() {
 	off := mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e.SessionEnding {
 			a.exitApproved = true
-		} else if macPortable && !a.exitApproved {
+		} else if isMac && !a.exitApproved {
 			e.PreventDefault()
 			a.requestExit()
 		}
@@ -25,7 +26,7 @@ func (a *App) installExitConfirmation() {
 			return
 		}
 		e.PreventDefault()
-		if macPortable {
+		if isMac {
 			a.confirmExit = false
 			a.revealSecret = false
 			a.win.Hide()
@@ -59,7 +60,7 @@ func (a *App) acceptExit() {
 }
 
 func (a *App) confirmations(c *ui.Context) {
-	if a.portable {
+	if runtime.GOOS != "linux" {
 		overlay.AlertDialog(c, &a.confirmExport, overlay.AlertDialogOptions{
 			Title: "导出含密钥的 TOML？", Description: "将导出「" + a.exportProfile.Name + "」已保存的配置。文件包含明文网络密钥，也可能包含 ACL 组密钥和 WireGuard 私钥。请妥善保管，勿公开分享。",
 			Icon: lucide.LockKeyhole(), Status: kit.ColorWarning, CancelLabel: "取消", ActionLabel: "选择保存位置",
@@ -68,7 +69,7 @@ func (a *App) confirmations(c *ui.Context) {
 		message := "退出会停止后台网络进程，已保存的配置会保留。"
 		if a.connected && len(a.visibleNetworks()) > 0 {
 			switch {
-			case macPortable:
+			case isMac:
 				message = "退出会断开所有网络。要保持连接，请取消并关闭窗口。"
 			case a.tray != nil:
 				message = "退出会断开所有网络。要保持连接，请取消并选择「" + trayLabel + "」。"

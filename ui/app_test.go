@@ -81,7 +81,7 @@ func TestSaveExplainsDHCPConflict(t *testing.T) {
 	}
 }
 
-func TestPortableReopenEditor(t *testing.T) {
+func TestDesktopReopenEditor(t *testing.T) {
 	a := peerExample()
 	a.snapshot = Snapshot{}
 	a.profiles[0].HasSecret = true

@@ -3,11 +3,12 @@ package service
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -50,58 +51,11 @@ func (n *networkRuntime) busyLocked() bool {
 	return n.process != nil || (n.state.ObservedState != "Stopped" && n.state.ObservedState != "Failed")
 }
 
-func (n *networkRuntime) device() string { return coreadapter.TUNPrefix + "-" + n.id }
-
 func (n *networkRuntime) path() string {
 	return filepath.Join(n.opts.StateDir, "runtime-"+n.id+".toml")
 }
 
 func (n *networkRuntime) log(level, message string) { n.logFor(n.id, level, message) }
-
-// Each saved intent applies to its own network. An explicit stop survives
-// helper restarts until reboot, without suppressing other boot preferences.
-func recoveryTargets(profiles []domain.Profile, saved desired, boot string) []domain.Profile {
-	var out []domain.Profile
-	if boot == "" {
-		return nil
-	}
-	for _, p := range profiles {
-		enabled := p.Autoconnect
-		if run, ok := saved.Networks[p.ID]; ok && saved.BootID == boot {
-			enabled = run
-		}
-		if enabled {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func (s *Service) restore() {
-	if !s.startAllowed() || s.adapterErr != nil {
-		return
-	}
-	profiles := s.store.List()
-	if s.opts.Profiles != nil {
-		// Each GUI launch owns a fresh helper. Only explicit profile preferences
-		// carry across launches, even within the same OS boot.
-		for _, p := range profiles {
-			if p.Autoconnect {
-				s.restoreProfile(p)
-			}
-		}
-		return
-	}
-	var saved desired
-	path := filepath.Join(s.opts.StateDir, "desired.json")
-	if err := readPrivateJSON(path, 16<<10, &saved); err != nil || (saved.BootID != "" && saved.Networks == nil) {
-		s.log("error", "恢复记录不可读，已禁止自动启动")
-		return
-	}
-	for _, p := range recoveryTargets(profiles, saved, bootID()) {
-		s.restoreProfile(p)
-	}
-}
 
 func (s *Service) restoreProfile(p domain.Profile) {
 	s.mu.Lock()
@@ -115,19 +69,6 @@ func (s *Service) restoreProfile(p domain.Profile) {
 	}
 	n.launchLocked(p, "StartNetwork")
 	s.mu.Unlock()
-}
-
-func (s *Service) persistLocked(id string, enabled bool) error {
-	if s.opts.Profiles != nil {
-		return nil
-	}
-	d := desired{Networks: map[string]bool{}, BootID: bootID()}
-	for k, n := range s.networks {
-		d.Networks[k] = n.state.DesiredState == "Running"
-	}
-	d.Networks[id] = enabled
-	b, _ := json.Marshal(d)
-	return configstore.AtomicWrite(filepath.Join(s.opts.StateDir, "desired.json"), b)
 }
 
 func accepted(r protocol.Request, op string) protocol.Response {
@@ -271,6 +212,18 @@ func (n *networkRuntime) checkConfigLocked() {
 }
 
 func (n *networkRuntime) start(run context.Context) error {
+	if runtime.GOOS != "windows" || n.opts.NoTUN {
+		return n.startAttempt(run, n.id)
+	}
+	err := withAdapterRecovery(run, n.store, n.id, func(seed string) error { return n.startAttempt(run, seed) }, n.log)
+	if errors.Is(err, errAdapterIdentity) {
+		n.fail("Windows 虚拟网卡创建失败，已更换标识重试一次（0x1F / 0xC00002F0）")
+	}
+	return err
+}
+func (n *networkRuntime) startAttempt(run context.Context, seed string) error {
+	device := coreadapter.TUNName(seed)
+
 	if run.Err() != nil {
 		return run.Err()
 	}
@@ -348,7 +301,13 @@ func (n *networkRuntime) start(run context.Context) error {
 	for _, value := range keys.Groups {
 		sensitive = append(sensitive, value)
 	}
-	proc, e := n.adapter.Start(context.WithoutCancel(n.ctx), path, rpc, n.device(), diagnostics.NewWriter(secret, func(message string) { n.log("info", message) }, sensitive...))
+	var report adapterReport
+	proc, e := n.adapter.Start(context.WithoutCancel(n.ctx), path, rpc, device, diagnostics.NewWriter(secret, func(message string) {
+		if runtime.GOOS == "windows" && !n.opts.NoTUN {
+			report.observe(message)
+		}
+		n.log("info", message)
+	}, sensitive...))
 	if e != nil {
 		n.fail("核心启动失败")
 		return e
@@ -368,12 +327,15 @@ func (n *networkRuntime) start(run context.Context) error {
 			n.mu.Lock()
 			n.process = nil
 			n.mu.Unlock()
+			if report.failed.Load() {
+				return errAdapterIdentity
+			}
 			n.fail("核心在就绪前退出")
 			return errors.New("core exited")
 		default:
 		}
 		node, peers, traffic, e := n.adapter.Query(run, rpc, instance)
-		waitingForTUN = e == nil && !n.opts.NoTUN && !interfaceReady(node.IPv4, n.device())
+		waitingForTUN = e == nil && !n.opts.NoTUN && !interfaceReady(node.IPv4, device)
 		if e == nil && !waitingForTUN && (p.Hostname == "" || node.Hostname == p.Hostname) {
 			n.mu.Lock()
 			if run.Err() != nil {

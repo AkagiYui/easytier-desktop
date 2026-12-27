@@ -27,7 +27,7 @@ func SafeText(s string, max int) bool {
 	return utf8.ValidString(s) && len(s) <= max && !strings.ContainsAny(s, "\x00\r\n")
 }
 
-// ValidEndpoint accepts the transports in the portable build. Listeners require a literal IP.
+// ValidEndpoint accepts the transports in the desktop build. Listeners require a literal IP.
 func ValidEndpoint(s string, listener bool) bool {
 	if len(s) > 300 {
 		return false

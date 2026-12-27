@@ -9,15 +9,15 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/portable' / EXE
-out = root / 'artifacts/portable' / SETUP
+src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/windows' / EXE
+out = root / 'artifacts/windows' / SETUP
 out.parent.mkdir(parents=True, exist_ok=True)
 seven = shutil.which('7zz') or shutil.which('7z')
 if not seven or not src.is_file():
-    raise SystemExit('Require 7-Zip and a built Windows portable executable')
+    raise SystemExit('Require 7-Zip and a built Windows desktop executable')
 
 if (VERSION + '\0').encode('utf-16le') not in src.read_bytes():
-    raise SystemExit('Portable executable does not contain the expected version resource')
+    raise SystemExit('Desktop executable does not contain the expected version resource')
 
 with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     work = Path(directory)
@@ -32,6 +32,6 @@ with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     subprocess.run([seven, 'x', '-bd', '-y', f'-o{work}', setup, 'EasyTier Desktop.exe'],
                    check=True, stdout=subprocess.DEVNULL)
     if (work / 'EasyTier Desktop.exe').read_bytes() != src.read_bytes():
-        raise SystemExit('Installed executable does not match the portable build')
+        raise SystemExit('Installed executable does not match the desktop build')
     os.replace(setup, out)
 print(out, out.stat().st_size, hashlib.sha256(out.read_bytes()).hexdigest())

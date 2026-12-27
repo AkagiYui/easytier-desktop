@@ -149,9 +149,6 @@ func (a *App) editorHeader(c *ui.Context) {
 			key, label string
 			icon       *ui.SVG
 		}{{basicPage, "基本配置", lucide.Network()}, {derpPage, "DERP", lucide.Globe()}, {strategyPage, "连接策略", lucide.Activity()}, {routingPage, "路由与映射", lucide.Waypoints()}, {trafficPage, "中转限速", lucide.Gauge()}, {gatewayPage, "本机代理", lucide.ArrowRightLeft()}, {featuresPage, "网络服务", lucide.Network()}} {
-			if tab.key == featuresPage && !a.portable {
-				continue
-			}
 			if width < 1210 {
 				tab.icon = nil
 			}

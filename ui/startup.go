@@ -35,6 +35,11 @@ type loginItems interface {
 	SetOpenAtLogin(bool) error
 }
 
+func (a *App) LoginMigrationFailed() {
+	a.problem = "登录启动项无法更新，请在启动设置中确认。"
+	a.win.Invalidate()
+}
+
 func (a *App) setLogin(enabled bool) {
 	err := a.login.SetOpenAtLogin(enabled)
 	a.openAtLogin = a.login.OpenAtLogin()
@@ -64,7 +69,7 @@ func (a *App) startupSettings(c *ui.Context) {
 			Description: "使用当前账户登录系统时启动 EasyTier Desktop。系统仍可能要求管理员授权。",
 		})
 		hint := "启动后仅显示系统托盘图标。单击图标或再次打开应用即可显示窗口。"
-		if macPortable {
+		if isMac {
 			hint = "启动后仅显示菜单栏图标。从菜单栏选择「显示主窗口」即可打开窗口。"
 		}
 		form.Switch(c.Key("start-hidden"), form.SwitchOptions{
@@ -106,7 +111,7 @@ func (a *App) startInTray() {
 		a.win.Show()
 		return
 	}
-	if macPortable {
+	if isMac {
 		mygo.App.Dock.Hide()
 		return
 	}

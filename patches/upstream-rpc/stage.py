@@ -2,6 +2,11 @@
 """Stage a complete same-build Core/CLI pair; record hashes after optional stripping."""
 import argparse,hashlib,json,os,pathlib,platform,shutil,subprocess
 root=pathlib.Path(__file__).resolve().parent
+if root.name=='upstream-rpc':
+ import sys
+ sys.path.insert(0,str(root.parents[1]/'scripts'))
+ from desktop_version import PATCHES
+ root=PATCHES
 parser=argparse.ArgumentParser();parser.add_argument('--cargo-target-dir',required=True);parser.add_argument('--target',default='');parser.add_argument('--profile',choices=['debug','release'],default='debug');parser.add_argument('--strip',action='store_true');args=parser.parse_args()
 meta=json.loads((root/'provenance.json').read_text())
 if hashlib.sha256((root/'rpc-auth-v1.patch').read_bytes()).hexdigest()!=meta['patch_sha256']:raise SystemExit('reviewed patch digest mismatch')

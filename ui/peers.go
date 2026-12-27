@@ -193,7 +193,7 @@ func (app *App) overview(c *ui.Context) {
 	if a.hasSample() {
 		a.overviewStats(c, a.profile.ID)
 	}
-	if a.portable && !active {
+	if !active {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
 			ui.Icon(c, lucide.LockKeyhole()).Size(14, 14)
 			ui.Text(c, "配置和密钥加密保存在本机，确认退出后会断网。").FontSize(12)

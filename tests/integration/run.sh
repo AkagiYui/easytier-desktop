@@ -5,7 +5,7 @@ cd "$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 mkdir -p artifacts
 GO=${GO:-go}
 "$GO" build -buildvcs=false -tags integration -o artifacts/test-harness ./cmd/test-harness
-export EASYTIER_TEST_BINARIES="${EASYTIER_TEST_BINARIES:-$PWD/patches/upstream-rpc/bin/linux-amd64}"
+export EASYTIER_TEST_BINARIES="${EASYTIER_TEST_BINARIES:-$PWD/patches/upstream-rpc/v$(cat internal/version/core.txt)/bin/linux-amd64}"
 cp -- "$EASYTIER_TEST_BINARIES/manifest.json" artifacts/integration-bundle-manifest.json
 export EASYTIER_TEST_HARNESS="$PWD/artifacts/test-harness"
 status=0

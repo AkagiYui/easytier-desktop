@@ -111,7 +111,7 @@ func (a *App) performCaptionAction(command captionAction) {
 	case zoomButton:
 		a.win.ToggleMaximize()
 	case closeButton:
-		// Use the same close event (including the portable confirmation) as Alt+F4.
+		// Use the same close event (including the exit confirmation) as Alt+F4.
 		a.win.Close()
 	}
 }

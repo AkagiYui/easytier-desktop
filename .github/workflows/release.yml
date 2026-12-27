@@ -9,7 +9,7 @@ on:
         default: macos-26
         options: [macos-26, macos-15, mac-mini]
       repackage:
-        description: Package the verified portable files from the matching release
+        description: Package the verified desktop files from the matching release
         type: boolean
         default: false
       publish:
@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: portable-release-${{ github.ref }}
+  group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -82,8 +82,8 @@ jobs:
             target: x86_64-pc-windows-gnu
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
-            asset: artifacts/portable/${{ needs.scan.outputs.exe }}
-            installer: artifacts/portable/${{ needs.scan.outputs.setup }}
+            asset: artifacts/windows/${{ needs.scan.outputs.exe }}
+            installer: artifacts/windows/${{ needs.scan.outputs.setup }}
           - host: ${{ inputs.macos_runner || 'macos-26' }}
             platform: macos
             target: aarch64-apple-darwin
@@ -142,7 +142,7 @@ jobs:
           echo "PROTOC=$PWD/.test-state/protoc/bin/protoc" >> "$GITHUB_ENV"
           go mod download
           go mod verify
-          python3 patches/upstream-rpc/fetch_apply.py --portable
+          python3 patches/upstream-rpc/fetch_apply.py
       - name: Cross-build the Windows GUI, core and CLI
         if: matrix.platform == 'windows' && !inputs.repackage
         env:
@@ -150,21 +150,21 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y g++-mingw-w64-x86-64-posix libclang-dev
-          python3 scripts/fetch-core.py windows-amd64
-          python3 scripts/windows-portable-core.py
-          python3 scripts/windows-portable.py
+          python3 scripts/fetch-wintun.py
+          python3 scripts/windows-core.py
+          python3 scripts/windows-desktop.py
       - name: Build and verify the macOS app
         if: matrix.platform == 'macos' && !inputs.repackage
         run: |
           cargo fetch --locked --manifest-path "patches/upstream-rpc/v$CORE_VERSION/source/Cargo.toml" --target aarch64-apple-darwin
-          python3 scripts/macos-portable.py
+          python3 scripts/macos-desktop.py
           ditto -x -k "${{ matrix.asset }}" "$RUNNER_TEMP/check"
           app="$RUNNER_TEMP/check/EasyTier Desktop.app"
           codesign --verify --deep --strict "$app"
           TMPDIR=/private/tmp "$app/Contents/MacOS/EasyTier Desktop" --self-test
           export EASYTIER_TEST_AUTH_BIN="$PWD/.test-state/mac-pair"
-          go vet -tags portable -buildvcs=false ./...
-          TMPDIR=/private/tmp go test -tags portable -race -buildvcs=false -count=1 ./...
+          go vet -buildvcs=false ./...
+          TMPDIR=/private/tmp go test -race -buildvcs=false -count=1 ./...
           python3 tests/probe/local_portal.py .test-state/mac-pair
       - name: Package Windows Setup and verify the embedded executable
         if: matrix.platform == 'windows'
@@ -197,6 +197,12 @@ jobs:
         with:
           name: desktop-windows
           path: dist
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test Windows migration and persistence
+        run: go test -buildvcs=false -count=1 -run '^(TestWindowsMigration|TestDesktopRestart|TestLoginMigration)$' ./internal/configstore ./cmd/desktop
       - name: Test install, reinstall and uninstall
         shell: pwsh
         working-directory: dist
@@ -204,7 +210,7 @@ jobs:
 
   release:
     needs: [scan, test-setup]
-    concurrency: publish-portable-release
+    concurrency: publish-desktop-release
     if: (github.ref == 'refs/heads/main' && inputs.publish) || (github.event_name == 'push' && github.ref_name == needs.scan.outputs.tag)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -252,5 +258,14 @@ jobs:
               --target "$GITHUB_SHA" --title "$RELEASE_TAG" \
               --notes "桌面端 ${RELEASE_TAG}，内置 [EasyTier v${CORE_VERSION}](https://github.com/EasyTier/EasyTier/releases/tag/v${CORE_VERSION})。上游提交和文件校验值见 build-manifest.json。
 
-          非官方测试版。支持同时连接多个网络，独立管理各网络，按网络查看图表和节点。macOS 关闭窗口后只保留菜单栏图标，网络继续运行。Windows 提供自绘窗口按钮。图表平滑更新，悬停时在指针旁显示采样时间和读数。界面与 Helper 请配套升级。支持响应式布局和 TOML 导出。导出文件包含明文密钥，请妥善保存。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
+          ## 本次更新
+          - Windows 安装版和单文件版共用配置。Windows 和 macOS 均由桌面应用管理网络，关闭窗口保持连接，退出应用断开所有网络。
+          - 支持同时连接多个网络，可为每个网络设置启动时自动连接。支持登录时启动应用和隐藏主窗口。
+          - Windows 遇到 Wintun 网卡标识故障（0x1F / 0xC00002F0）时，仅为该网络更换标识并重试一次，成功后保存新标识。
+          - 概览可汇总或分网络查看统计图，支持节点搜索和 TOML 导出。导出文件包含明文密钥，请妥善保存。
+
+          ## 升级与下载
+          请先退出旧版。首次启动会迁移当前用户的网络配置、密钥和自动连接设置，并保留原文件。迁移后请使用新版编辑配置。
+
+          Windows x64 提供安装包和单文件版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。升级后请检查登录启动设置。请使用 SHA256SUMS 校验下载文件。"
           fi

@@ -81,7 +81,7 @@ func TestThemePagesRender(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		a := &App{page: "settings", theme: appearanceTheme(mode, false), preferences: Preferences{Theme: mode}}
 		tt := ui.NewTester(a.view, 1180, 1000)
-		if !tt.HasText("外观与窗口") || !tt.HasText("重新检查服务") {
+		if !tt.HasText("外观与窗口") || !tt.HasText("管理接口") || tt.HasText("重新检查服务") {
 			t.Fatalf("%s: settings missing", mode)
 		}
 		a.page = "networks"

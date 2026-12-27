@@ -1,4 +1,4 @@
-"""Desktop release identity and the independently pinned portable EasyTier core."""
+"""Desktop release identity and the independently pinned desktop EasyTier core."""
 import json
 import os
 from pathlib import Path
@@ -15,7 +15,7 @@ def stable_version(filename):
 
 
 VERSION = stable_version('desktop.txt')
-CORE = stable_version('portable-core.txt')
+CORE = stable_version('core.txt')
 if any(int(n) > 65535 for n in VERSION.split('.')):
     raise SystemExit('Version exceeds the Windows file version range')
 # Only the binary PE resource needs a fourth WORD. Display strings stay X.Y.Z.
@@ -23,11 +23,11 @@ WINDOWS_VERSION = VERSION + '.0'
 PATCHES = ROOT / 'patches' / 'upstream-rpc' / ('v' + CORE)
 PROVENANCE = json.loads((PATCHES / 'provenance.json').read_text())
 if PROVENANCE['version'] != CORE:
-    raise SystemExit('Portable core version does not match pinned EasyTier provenance')
+    raise SystemExit('Desktop core version does not match pinned EasyTier provenance')
 
 TAG = 'v' + VERSION
 PREFIX = 'EasyTier-Desktop-' + VERSION
-EXE = PREFIX + '-Windows-x64-Portable.exe'
+EXE = PREFIX + '-Windows-x64.exe'
 SETUP = PREFIX + '-Windows-x64-Setup.exe'
 ZIP = PREFIX + '-macOS-arm64.zip'
 DMG = PREFIX + '-macOS-arm64.dmg'

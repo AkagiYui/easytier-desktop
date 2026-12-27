@@ -145,7 +145,7 @@ def check(folder, protocol, subnet=False, gateway=False, modern=False):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('bin',type=Path)
-    parser.add_argument('--subnet', action='store_true', help='check portable subnet announcements')
+    parser.add_argument('--subnet', action='store_true', help='check desktop subnet announcements')
     parser.add_argument('--gateway', action='store_true', help='check local SOCKS5 and port forwards')
     parser.add_argument('--modern',action='store_true',help='2.7.2 secure mode, LZO, UDP FEC and extra transports')
     args = parser.parse_args()

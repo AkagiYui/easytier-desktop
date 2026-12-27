@@ -14,7 +14,7 @@ import (
 
 func peerExample() *App {
 	p := Profile{ID: "test", Name: "开发组内网", NetworkName: "office-mesh", Peers: []string{"udp://192.0.2.14:11010", "tcp://192.0.2.14:11010"}, Listeners: []string{"udp://0.0.0.0:11010", "tcp://0.0.0.0:11010"}}
-	a := &App{page: "overview", connected: true, portable: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
+	a := &App{page: "overview", connected: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
 	s := &NetworkState{}
 	a.snapshot.Networks = map[string]*NetworkState{p.ID: s}
 	s.ObservedState = "Running"

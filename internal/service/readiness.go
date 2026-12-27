@@ -112,7 +112,7 @@ func hasTunnelAddress(nic *net.Interface, ip net.IP) bool {
 	return false
 }
 
-// CheckReadiness reports startup problems to the local portable launcher only.
+// CheckReadiness reports startup problems to the local desktop launcher only.
 func (s *Service) CheckReadiness() error {
 	if s.adapterErr != nil {
 		return s.adapterErr

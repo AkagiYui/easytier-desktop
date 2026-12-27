@@ -3,6 +3,7 @@
 package ipc
 
 import (
+	"context"
 	"golang.org/x/sys/unix"
 	"net"
 )
@@ -28,3 +29,6 @@ func peerUID(c net.Conn) (uint32, error) {
 	}
 	return uid, inner
 }
+
+func HealthEndpoint() string                           { return DefaultEndpoint() }
+func ServeHelper(ctx context.Context, o Options) error { return Serve(ctx, o) }

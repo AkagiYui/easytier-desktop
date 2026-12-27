@@ -1,4 +1,4 @@
-//go:build (windows || darwin) && portable
+//go:build windows || darwin
 
 package configstore
 
@@ -12,7 +12,7 @@ import (
 	"easytier.desktop/internal/domain"
 )
 
-// Both portable variants commit a single authenticated file for profiles and keys.
+// Desktop sessions commit a single authenticated file for profiles and keys.
 func openEncrypted(path string, protect func([]byte, bool) ([]byte, error)) (*Store, error) {
 	s := &Store{dir: filepath.Dir(path), profiles: map[string]domain.Profile{}, secrets: map[string]string{}}
 	s.commitProtected = func(meta, keys []byte) error {
@@ -26,6 +26,14 @@ func openEncrypted(path string, protect func([]byte, bool) ([]byte, error)) (*St
 		blob, err := protect(plain, true)
 		if err != nil {
 			return err
+		}
+		if len(blob) > 2<<20 {
+			return ErrStorage
+		}
+		verified, err := protect(blob, false)
+		defer clear(verified)
+		if err != nil || !bytes.Equal(plain, verified) {
+			return ErrStorage
 		}
 		return AtomicWrite(path, blob)
 	}
@@ -68,6 +76,12 @@ func openEncrypted(path string, protect func([]byte, bool) ([]byte, error)) (*St
 		p.HasSecret = true
 		s.profiles[id] = p
 	}
+	for id, seed := range meta.Adapters {
+		if _, ok := meta.Profiles[id]; !ok || !ValidID(seed) {
+			return nil, ErrStorage
+		}
+	}
+	s.adapters = meta.Adapters
 	s.secrets = keys
 	return s, nil
 }

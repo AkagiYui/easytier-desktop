@@ -5,7 +5,7 @@ import (
 	"runtime"
 )
 
-// NetworkFlags contains only options exposed by both portable cores.
+// NetworkFlags contains only options exposed by both desktop cores.
 // The zero value keeps the original profile defaults.
 type NetworkFlags struct {
 	SingleThread     bool   `json:"single_thread,omitempty" toml:"-"`

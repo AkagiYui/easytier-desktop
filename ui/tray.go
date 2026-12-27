@@ -14,7 +14,7 @@ import (
 )
 
 // Reuse the sidebar mark, with a solid background for both taskbar themes.
-func portableIcon() ([]byte, error) { return AppIcon(48) }
+func trayIcon() ([]byte, error) { return AppIcon(48) }
 
 // AppIcon rasterizes the native sidebar symbol for app bundles and status items.
 func AppIcon(size int) ([]byte, error) {
@@ -57,14 +57,14 @@ func (a *App) updateTray() {
 		a.trayNetworks = key
 		a.tray.SetToolTip(tip)
 		a.trayTip = tip
-		if macPortable {
+		if isMac {
 			a.tray.SetMenu(a.trayMenu())
 		}
 	}
 }
 
 func (a *App) showWindow() {
-	if macPortable && mygo.App.ActivationPolicy() == mygo.ActivationPolicyAccessory {
+	if isMac && mygo.App.ActivationPolicy() == mygo.ActivationPolicyAccessory {
 		mygo.App.Dock.Show()
 	}
 	if a.win.IsMinimized() {
@@ -93,7 +93,7 @@ func (a *App) trayMenu() *mygo.Menu {
 		if !a.connected || !isActive(a.state(p.ID).ObservedState) {
 			continue
 		}
-		items = append(items, &mygo.MenuItem{Label: "断开 · " + p.Name, Disabled: a.busy && !macPortable, Click: func(*mygo.MenuItem, *mygo.Window) {
+		items = append(items, &mygo.MenuItem{Label: "断开 · " + p.Name, Disabled: a.busy && !isMac, Click: func(*mygo.MenuItem, *mygo.Window) {
 			if a.connected && isActive(a.state(p.ID).ObservedState) && !a.busy {
 				a.lifecycle("StopNetwork", p)
 			}
@@ -105,28 +105,28 @@ func (a *App) trayMenu() *mygo.Menu {
 func (a *App) installTray() {
 	off := mygo.App.OnSecondInstance(func([]string, string) { a.showWindow() })
 	a.win.OnClosed(off)
-	if macPortable {
+	if isMac {
 		a.win.OnClosed(mygo.App.OnActivate(func(visible bool) {
 			if !visible {
 				a.showWindow()
 			}
 		}))
 	}
-	data, err := portableIcon()
+	data, err := trayIcon()
 	if err == nil {
 		_ = a.win.SetIcon(data)
 		a.trayTip = "EasyTier Desktop · " + a.trayStatus()
-		a.tray, err = mygo.NewTray(mygo.TrayOptions{ID: "easytier.desktop.portable", Icon: data, ToolTip: a.trayTip})
+		a.tray, err = mygo.NewTray(mygo.TrayOptions{ID: "easytier.desktop", Icon: data, ToolTip: a.trayTip})
 	}
 	if err != nil {
 		a.problem = "无法创建状态图标。请使用窗口最小化按钮保持后台连接。"
-		if macPortable {
+		if isMac {
 			a.problem = "无法创建菜单栏图标。关闭窗口后，可从 Dock 重新打开。"
 		}
 		return
 	}
 	t := a.tray
-	if macPortable {
+	if isMac {
 		t.SetMenu(a.trayMenu())
 	} else {
 		t.OnClick(a.showWindow)
