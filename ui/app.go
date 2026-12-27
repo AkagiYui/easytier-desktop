@@ -91,7 +91,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R17"
+		title += " · 便携版 R18"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -597,21 +597,31 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R17").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R18").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
 }
 
-// topbar keeps timestamps and refresh controls separate from network state.
+// The overview count replaces the static page title.
 func (a *App) topbar(c *ui.Context) {
-	titles := map[string]string{"overview": "连接概览", "networks": "我的网络", "nodes": "在线节点", "logs": "运行日志", "settings": "设置与关于"}
+	title := map[string]string{"networks": "我的网络", "nodes": "在线节点", "logs": "运行日志", "settings": "设置与关于"}[a.page]
+	if a.page == "overview" {
+		title = "等待同步"
+		if a.connected {
+			count, _ := a.runningTotals()
+			title = strconv.Itoa(count) + " 个网络运行中"
+			if count == 0 {
+				title = "暂无网络运行"
+			}
+		}
+	}
 	height := float32(62)
 	if _, h := c.Size(); h < 650 || stacked(c) {
 		height = 50
 	}
 	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Padding(8, gutter(c)).Background(c.Theme().Surface).Gap(12).Children(func() {
-		ui.Text(c, titles[a.page]).FontSize(20).Bold().TextColor(c.Theme().Text)
+		ui.Text(c, title).FontSize(20).Bold().TextColor(c.Theme().Text).Shrink(1).MaxLines(1).Ellipsis("…")
 		ui.Spacer(c)
 		text := "等待首次同步"
 		if !a.lastContact.IsZero() {

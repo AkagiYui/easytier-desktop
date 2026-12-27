@@ -2,13 +2,14 @@ package desktop
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func multiExample() *App {
@@ -35,6 +36,49 @@ func multiExample() *App {
 		a.stats.track(a.snapshot)
 	}
 	return a
+}
+
+func TestOverviewHeader(t *testing.T) {
+	a := multiExample()
+	// Render only the main area. The sidebar keeps both navigation labels.
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Children(func() { a.topbar(c); a.overview(c) })
+	}, 1180, 820)
+	check := func(title string) {
+		t.Helper()
+		tt.Frame()
+		heading, ok := tt.Find(title)
+		if !ok || heading.Y >= 62 {
+			t.Fatalf("overview title %q missing from topbar", title)
+		}
+		if tt.HasText("连接概览") || tt.HasText("我的网络") {
+			t.Fatal("redundant heading or navigation in overview")
+		}
+		count := 0
+		for _, text := range tt.Texts() {
+			if text == title {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("%q appears %d times", title, count)
+		}
+	}
+	check("2 个网络运行中")
+	a.scope = "home"
+	check("2 个网络运行中")
+	a.snapshot.Networks["test"].ObservedState = "Starting"
+	check("1 个网络运行中")
+	a.snapshot.Networks["test"].ObservedState = "Stopped"
+	check("1 个网络运行中")
+	a.snapshot.Networks["home"].ObservedState = "Stopped"
+	check("暂无网络运行")
+	a.snapshot.Networks["home"].ObservedState = "Running"
+	a.connected = false
+	tt.Frame()
+	if tt.HasText("1 个网络运行中") {
+		t.Fatal("stale count while disconnected")
+	}
 }
 
 func TestMultiOverview(t *testing.T) {

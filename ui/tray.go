@@ -34,13 +34,7 @@ func (a *App) trayStatus() string {
 		}
 		return "等待同步"
 	}
-	count, peers := 0, 0
-	for _, n := range a.snapshot.Networks {
-		if n.ObservedState == "Running" {
-			count++
-			peers += max(n.PeersTotal, len(n.Peers))
-		}
-	}
+	count, peers := a.runningTotals()
 	if count > 0 {
 		return fmt.Sprintf("运行中 %d 个网络 · 在线对端 %d", count, peers)
 	}

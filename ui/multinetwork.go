@@ -140,26 +140,26 @@ func aggregate(s Snapshot, ps []Profile) NetworkState {
 	return total
 }
 
-func (v networkView) allOverview(c *ui.Context) {
-	ps := v.visibleNetworks()
-	running := 0
-	for _, p := range ps {
-		if v.state(p.ID).ObservedState == "Running" {
-			running++
+// The title and tray always describe all running networks, independent of the filter.
+func (a *App) runningTotals() (count, peers int) {
+	for _, n := range a.snapshot.Networks {
+		if n != nil && n.ObservedState == "Running" {
+			count++
+			peers += max(n.PeersTotal, len(n.Peers))
 		}
 	}
+	return count, peers
+}
+
+func (v networkView) allOverview(c *ui.Context) {
 	t := c.Theme()
 	kit.Card(c, kit.CardOptions{}, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(12, 16).Gap(10).Children(func() {
-			ui.Textf(c, "%d 个网络运行中", running).Bold().FontSize(19)
-			ui.Spacer(c)
-			if action(c, "manage-all", "我的网络", kit.ButtonOutline, lucide.Network(), false) {
-				v.page = "networks"
-			}
-		})
-		for _, p := range ps {
+		for i, p := range v.visibleNetworks() {
 			n := v.state(p.ID)
-			row := ui.Row(c.Key("running-"+p.ID)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(10, 16).Gap(10).AlignItems(ui.Center)
+			row := ui.Row(c.Key("running-"+p.ID)).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			}
 			row.Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 					ui.Text(c, p.Name).FontSize(15).Bold().MaxLines(1).Ellipsis("…").Tooltip(p.Name)

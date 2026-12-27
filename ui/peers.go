@@ -73,8 +73,6 @@ func (app *App) overview(c *ui.Context) {
 				if action(c, "import-main", "导入 TOML", kit.ButtonOutline, lucide.FileInput(), !a.connected || a.busy) {
 					a.importFile()
 				}
-			} else if action(c, "manage-main", "我的网络", kit.ButtonOutline, lucide.Network(), false) {
-				a.page = "networks"
 			}
 			if active {
 				if action(c, "stop-main", "断开网络", kit.ButtonDestructiveOutline, lucide.PowerOff(), !a.connected || a.busy || state == "Stopping") {
