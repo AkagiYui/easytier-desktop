@@ -70,7 +70,7 @@ func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 	if macPortable {
 		hint = "关窗保持连接，退出则断网"
 	}
-	if !tt.HasText(portablePlatform()+" 便携版") || !tt.HasText(hint) || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
+	if !tt.HasText("EasyTier Desktop · "+portablePlatform()) || !tt.HasText(hint) || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
 		t.Fatal("portable settings describe an installed service or omit the session lifetime")
 	}
 	a.page = "overview"
@@ -86,7 +86,7 @@ func TestPortableHelperFailureEndsWaitingState(t *testing.T) {
 	err := errors.New("HELPER_UNAVAILABLE: PORTABLE_HELPER_EXITED")
 	a := &App{portable: true, page: "overview", connectionStatus: connectionKind(err), connectionProblem: friendlyError(err), theme: appearanceTheme("light", false)}
 	tt := ui.NewTester(a.view, 1180, 820)
-	if !tt.HasText("便携版网络进程已退出") || tt.HasText("等待便携版网络进程") || tt.HasText("正在准备网络组件") {
+	if !tt.HasText("网络进程已退出") || tt.HasText("等待网络进程启动") || tt.HasText("正在准备网络组件") {
 		t.Fatal("helper exit was still shown as startup")
 	}
 }

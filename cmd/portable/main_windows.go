@@ -24,7 +24,6 @@ import (
 	"easytier.desktop/internal/configstore"
 	"easytier.desktop/internal/ipc"
 	"easytier.desktop/internal/platform"
-	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/service"
 	desktop "easytier.desktop/ui"
 	"github.com/egoist/mygo"
@@ -43,7 +42,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		windows.MessageBox(0, wide(err.Error()), wide("EasyTier Desktop · 便携版"), windows.MB_ICONERROR)
+		windows.MessageBox(0, wide(err.Error()), wide("EasyTier Desktop"), windows.MB_ICONERROR)
 		os.Exit(1)
 	}
 }
@@ -58,7 +57,7 @@ func run() error {
 	if len(os.Args) == 4 && (os.Args[1] == "--portable-helper" || diagnostic) && elevated {
 		pid, e := strconv.ParseUint(os.Args[2], 10, 32)
 		if e != nil || pid == 0 || len(os.Args[3]) != 32 {
-			return errors.New("无效的便携会话")
+			return errors.New("无效的应用会话")
 		}
 		if _, e = hex.Decode(nonce[:], []byte(os.Args[3])); e != nil {
 			return e
@@ -66,10 +65,10 @@ func run() error {
 		return helper(uint32(pid), nonce, diagnostic)
 	}
 	if len(os.Args) != 1 || elevated {
-		return errors.New("请用普通用户直接双击便携版，程序会单独请求网络权限。")
+		return errors.New("请用普通用户直接双击应用，程序会单独请求网络权限。")
 	}
 	// A second double-click should restore the hidden desktop without another UAC prompt.
-	mygo.App.SetName("EasyTier Desktop Portable")
+	mygo.App.SetName("EasyTier Desktop")
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
@@ -140,7 +139,7 @@ func identifyGUI(parent windows.Handle) (string, error) {
 		return "", err
 	}
 	if !strings.EqualFold(filepath.Clean(windows.UTF16ToString(buf[:n])), filepath.Clean(exe)) {
-		return "", errors.New("便携版界面与网络进程不匹配")
+		return "", errors.New("应用界面与网络进程不匹配")
 	}
 	var token windows.Token
 	if err = windows.OpenProcessToken(parent, windows.TOKEN_QUERY, &token); err != nil {
@@ -178,14 +177,14 @@ func helper(pid uint32, nonce [16]byte, diagnostic bool) (result error) {
 	defer windows.CloseHandle(parent)
 	sid, err := identifyGUI(parent)
 	if err != nil {
-		return fmt.Errorf("无法验证便携版窗口：%w", err)
+		return fmt.Errorf("无法验证应用窗口：%w", err)
 	}
 	if err = platform.BindChildJob(); err != nil {
 		return fmt.Errorf("无法启动进程监督：%w", err)
 	}
 	unlock, err := platform.Lock("")
 	if err != nil {
-		return fmt.Errorf("便携版可能已在运行：%w", err)
+		return fmt.Errorf("应用可能已在运行：%w", err)
 	}
 	defer unlock()
 	if err = setOwner(); err != nil {
@@ -209,7 +208,7 @@ func helper(pid uint32, nonce [16]byte, diagnostic bool) (result error) {
 	}
 	root := filepath.Join(base, fmt.Sprintf("EasyTierPortable-%x", id))
 	if err = platform.CreateProtectedDirectory(root, false); err != nil {
-		return fmt.Errorf("创建便携版工作目录失败：%w", err)
+		return fmt.Errorf("创建应用工作目录失败：%w", err)
 	}
 	defer func() {
 		for i := 0; i < 12; i++ {
@@ -240,7 +239,7 @@ func helper(pid uint32, nonce [16]byte, diagnostic bool) (result error) {
 	}
 	defer func() { result = errors.Join(result, s.Close()) }()
 	if err = s.CheckReadiness(); err != nil {
-		return fmt.Errorf("便携版自检失败：%w", err)
+		return fmt.Errorf("应用自检失败：%w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -265,12 +264,7 @@ func helper(pid uint32, nonce [16]byte, diagnostic bool) (result error) {
 			}
 		}
 	}()
-	err = ipc.ServePortable(ctx, nonce, pid, ipc.Options{AllowedSID: sid, Handler: func(ctx context.Context, r protocol.Request) protocol.Response {
-		if r.Method == "SetAutoconnect" {
-			return protocol.Response{ID: r.ID, Error: &protocol.Error{Code: "UNSUPPORTED", Message: "便携版不注册开机任务"}}
-		}
-		return s.Handle(ctx, r)
-	}})
+	err = ipc.ServePortable(ctx, nonce, pid, ipc.Options{AllowedSID: sid, Handler: s.Handle})
 	cancel()
 	<-done
 	return err

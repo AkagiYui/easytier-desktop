@@ -89,16 +89,20 @@ func TestPortableRestart(t *testing.T) {
 			t.Fatal("missing saved network")
 		}
 		p, key, err := s.Get(list[0].ID)
-		if err != nil || key != secret || !p.HasSecret || !p.DHCP || len(p.Peers) != 1 || p.Autoconnect {
+		if err != nil || key != secret || !p.HasSecret || !p.DHCP || len(p.Peers) != 1 || p.Autoconnect != (step == "delete") {
 			t.Fatal("lost state", err)
 		}
 		if step == "edit" {
+			p, err = s.SetAutoconnect(p.ID, true, p.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
 			p.Hostname = "edited"
 			if _, err = s.Save(p, "", p.Revision); err != nil {
 				t.Fatal(err)
 			}
 		} else {
-			if p.Hostname != "edited" || p.Revision != 2 {
+			if p.Hostname != "edited" || p.Revision != 3 {
 				t.Fatal("lost edit")
 			}
 			if err = s.Delete(p.ID, p.Revision); err != nil {

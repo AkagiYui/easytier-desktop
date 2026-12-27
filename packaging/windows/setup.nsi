@@ -4,6 +4,7 @@ Unicode true
 !define APP "EasyTier Desktop"
 !define EXE "${APP}.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EasyTierDesktop"
+!define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define DEST "$LOCALAPPDATA\Programs\${APP}"
 
 Name "${APP}"
@@ -82,6 +83,12 @@ retry:
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseApp)" /SD IDCANCEL IDRETRY retry
   Abort
 cleanup:
+  ; The standalone executable may own the login item instead.
+  ReadRegStr $0 HKCU "${RUNKEY}" "${APP}"
+  ${If} $0 == '$\"$INSTDIR\${EXE}$\" --mygo-opened-at-login'
+    DeleteRegValue HKCU "${RUNKEY}" "${APP}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP}"
+  ${EndIf}
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKCU "${UNKEY}"

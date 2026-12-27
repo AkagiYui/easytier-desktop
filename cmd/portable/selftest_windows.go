@@ -287,6 +287,20 @@ func selfTest() error {
 						break
 					}
 					fmt.Println("PASS traffic rx", s.Traffic.RX, "tx", s.Traffic.TX)
+					// A GUI startup preference must not restart the running core or
+					// prevent portal export using the newly saved revision.
+					var updated struct {
+						Profile domain.Profile
+						Pending bool `json:"config_pending"`
+					}
+					if err = client.Call(ctx, "SetAutoconnect", map[string]any{"profile_id": got.ID, "expected_revision": got.Revision, "enabled": true}, &updated); err != nil {
+						return err
+					}
+					if !updated.Profile.Autoconnect || updated.Profile.ID != got.ID || updated.Pending || updated.Profile.Revision != got.Revision+1 {
+						return errors.New("startup preference did not apply independently")
+					}
+					got = updated.Profile
+					fmt.Println("PASS startup preference saved without pending runtime changes")
 					var result struct{ Config string }
 					if err = client.Call(ctx, "ExportPortalClient", map[string]any{"profile_id": got.ID, "expected_revision": got.Revision, "name": "phone"}, &result); err != nil {
 						return err

@@ -15,6 +15,15 @@ if (!$version -or (Split-Path -Leaf $setup) -ne "EasyTier-Desktop-$version-Windo
 foreach ($path in @($dir, $key, $menu, $desktop)) {
     if (Test-Path $path) { throw "Expected clean runner, found $path" }
 }
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$name = 'EasyTier Desktop'
+function Get-LoginItem {
+    (Get-ItemProperty -Path $run -Name $name -ErrorAction SilentlyContinue).$name
+}
+if ($null -ne (Get-LoginItem) -or $null -ne (Get-ItemProperty -Path $approved -Name $name -ErrorAction SilentlyContinue).$name) {
+    throw 'Refusing to change an existing login item'
+}
 function Invoke-Installer([string]$Path) {
     $process = Start-Process -FilePath $Path -ArgumentList '/S' -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
@@ -34,9 +43,25 @@ $shell = New-Object -ComObject WScript.Shell
 foreach ($link in @($desktop, $menu)) {
     if ($shell.CreateShortcut($link).TargetPath -ne $exe) { throw "Wrong shortcut $link" }
 }
-Invoke-Installer $uninstaller
+if ($null -ne (Get-LoginItem)) { throw 'Installer enabled login without consent' }
+$installedCommand = '"' + $exe + '" --mygo-opened-at-login'
+$otherCommand = '"' + (Join-Path $dir 'other-copy.exe') + '" --mygo-opened-at-login'
+try {
+    if (!(Test-Path $run)) { New-Item $run | Out-Null }
+    Set-ItemProperty -Path $run -Name $name -Value $otherCommand
+    Invoke-Installer $uninstaller
+    if ((Get-LoginItem) -ne $otherCommand) { throw 'Uninstall changed another copy login item' }
+    Invoke-Installer $setup
+    Set-ItemProperty -Path $run -Name $name -Value $installedCommand
+    Invoke-Installer $uninstaller
+    if ($null -ne (Get-LoginItem)) { throw 'Uninstall left its login command behind' }
+} finally {
+    if ((Get-LoginItem) -in @($otherCommand, $installedCommand)) { Remove-ItemProperty -Path $run -Name $name }
+}
 foreach ($path in @($key, $exe, $desktop, $menu, $uninstaller)) {
     if (Test-Path $path) { throw "Uninstall left $path" }
 }
 if (!(Test-Path $sentinel)) { throw 'Uninstall removed an unrelated file' }
-Write-Host 'Install, reinstall, shortcuts, payload, uninstall and file preservation passed.'
+[IO.File]::Delete($sentinel)
+[IO.Directory]::Delete($dir)
+Write-Host 'Install, reinstall, shortcuts, payload, login cleanup, uninstall and file preservation passed.'

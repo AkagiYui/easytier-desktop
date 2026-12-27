@@ -78,31 +78,49 @@ func recoveryTargets(profiles []domain.Profile, saved desired, boot string) []do
 }
 
 func (s *Service) restore() {
+	if !s.startAllowed() || s.adapterErr != nil {
+		return
+	}
+	profiles := s.store.List()
+	if s.opts.Profiles != nil {
+		// Each GUI launch owns a fresh helper. Only explicit profile preferences
+		// carry across launches, even within the same OS boot.
+		for _, p := range profiles {
+			if p.Autoconnect {
+				s.restoreProfile(p)
+			}
+		}
+		return
+	}
 	var saved desired
 	path := filepath.Join(s.opts.StateDir, "desired.json")
 	if err := readPrivateJSON(path, 16<<10, &saved); err != nil || (saved.BootID != "" && saved.Networks == nil) {
 		s.log("error", "恢复记录不可读，已禁止自动启动")
 		return
 	}
-	if !s.startAllowed() || s.adapterErr != nil {
-		return
-	}
-	for _, p := range recoveryTargets(s.store.List(), saved, bootID()) {
-		s.mu.Lock()
-		n := s.networkLocked(p.ID)
-		if reason := s.conflictLocked(p); reason != "" {
-			n.state.ObservedState = "Failed"
-			n.state.LastError = reason
-			s.mu.Unlock()
-			n.log("error", reason)
-			continue
-		}
-		n.launchLocked(p, "StartNetwork")
-		s.mu.Unlock()
+	for _, p := range recoveryTargets(profiles, saved, bootID()) {
+		s.restoreProfile(p)
 	}
 }
 
+func (s *Service) restoreProfile(p domain.Profile) {
+	s.mu.Lock()
+	n := s.networkLocked(p.ID)
+	if reason := s.conflictLocked(p); reason != "" {
+		n.state.ObservedState = "Failed"
+		n.state.LastError = reason
+		s.mu.Unlock()
+		n.log("error", reason)
+		return
+	}
+	n.launchLocked(p, "StartNetwork")
+	s.mu.Unlock()
+}
+
 func (s *Service) persistLocked(id string, enabled bool) error {
+	if s.opts.Profiles != nil {
+		return nil
+	}
 	d := desired{Networks: map[string]bool{}, BootID: bootID()}
 	for k, n := range s.networks {
 		d.Networks[k] = n.state.DesiredState == "Running"

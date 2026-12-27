@@ -19,7 +19,6 @@ import (
 	"easytier.desktop/internal/coreadapter"
 	"easytier.desktop/internal/ipc"
 	"easytier.desktop/internal/platform"
-	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/service"
 	"easytier.desktop/internal/supervisor"
 	"golang.org/x/sys/unix"
@@ -145,10 +144,5 @@ func run() error {
 			}
 		}
 	}()
-	return ipc.ServePortable(ctx, pid, ipc.Options{Endpoint: filepath.Join(root, "helper.sock"), AllowedUID: uid, Handler: func(ctx context.Context, r protocol.Request) protocol.Response {
-		if r.Method == "SetAutoconnect" {
-			return protocol.Response{ID: r.ID, Error: &protocol.Error{Code: "UNSUPPORTED", Message: "便携版不会自动连接"}}
-		}
-		return s.Handle(ctx, r)
-	}})
+	return ipc.ServePortable(ctx, pid, ipc.Options{Endpoint: filepath.Join(root, "helper.sock"), AllowedUID: uid, Handler: s.Handle})
 }

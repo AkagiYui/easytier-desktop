@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,12 +57,35 @@ func TestMain(m *testing.M) {
 	if !interactive {
 		fmt.Println("SKIP physical visibility checks: session 0")
 	}
+	// Isolate launch settings from the user's real preferences.
+	root, err := os.MkdirTemp("", "et-tray-test-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(root)
+	if macPortable {
+		os.Setenv("HOME", root)
+	} else {
+		os.Setenv("AppData", root)
+	}
+	dir, err := preferenceDirectory()
+	if err != nil || writePreferenceJSON(filepath.Join(dir, "startup.json"), startupPreferences{Hidden: true}) != nil {
+		panic("could not prepare hidden startup")
+	}
 	var a *App
 	mygo.App.WhenReady(func() {
 		client := &trayTestClient{}
 		a = OpenPortable(client)
 		time.AfterFunc(time.Second, func() {
 			a.win.Update(func() {
+				if !a.startup.Hidden || a.win.IsVisible() || a.foreground.Load() || a.tray == nil {
+					panic("expected tray-only launch")
+				}
+				if macPortable && mygo.App.ActivationPolicy() != mygo.ActivationPolicyAccessory {
+					panic("Dock should be hidden at launch")
+				}
+				fmt.Println("PASS hidden startup")
+				a.showWindow()
 				if a.tray == nil || !a.connected || (interactive && !a.win.IsVisible()) {
 					panic("native window or icon failed: " + a.problem)
 				}

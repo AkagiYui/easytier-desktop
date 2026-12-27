@@ -372,7 +372,7 @@ func (s *Store) Delete(id string, revision uint64) error {
 	return nil
 }
 
-// SetAutoconnect changes the boot preference of exactly one profile.
+// SetAutoconnect changes the startup preference of exactly one profile.
 func (s *Store) SetAutoconnect(id string, enabled bool, revision uint64) (domain.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

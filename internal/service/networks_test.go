@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -184,4 +185,101 @@ func TestConcurrentCores(t *testing.T) {
 	}
 	call("StopNetwork", b)
 	wait(b, "Stopped")
+}
+
+// A session helper must not inherit the previous run's manual connections or
+// disconnections. Use real authenticated cores on loopback, never a TUN.
+func TestGUIStartupNetworks(t *testing.T) {
+	bin := os.Getenv("EASYTIER_TEST_AUTH_BIN")
+	if bin == "" {
+		t.Skip("needs authenticated binaries")
+	}
+	root := t.TempDir()
+	profiles, err := configstore.New(filepath.Join(root, "profiles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(name, address string) domain.Profile {
+		p, err := profiles.Save(domain.Profile{Name: name, Hostname: name, NetworkName: name, IPv4: address}, configstore.NewID(), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := create("office", "10.110.1.1/24")
+	b := create("home", "10.110.2.1/24")
+	c := create("manual", "10.110.3.1/24")
+	open := func() *Service {
+		s, err := New(Options{Profiles: profiles, BinaryDir: bin, StateDir: filepath.Join(t.TempDir(), "runtime"), NoTUN: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return s
+	}
+	s := open()
+	call := func(method string, p *domain.Profile, auto bool) {
+		t.Helper()
+		args := map[string]any{"profile_id": p.ID}
+		if method != "StopNetwork" {
+			args["expected_revision"] = p.Revision
+		}
+		if method == "SetAutoconnect" {
+			args["enabled"] = auto
+		}
+		if res := s.Handle(context.Background(), request(configstore.NewID(), method, args)); res.Error != nil {
+			t.Fatal(method, res.Error)
+		}
+		if method == "SetAutoconnect" {
+			p.Revision++
+		}
+	}
+	wait := func(p domain.Profile, want string) domain.NetworkState {
+		t.Helper()
+		until := time.Now().Add(25 * time.Second)
+		for {
+			n := s.Snapshot().Networks[p.ID]
+			if n.ObservedState == want {
+				return n
+			}
+			if n.ObservedState == "Failed" || time.Now().After(until) {
+				t.Fatalf("%s: wanted %s, got %s %s", p.Name, want, n.ObservedState, n.LastError)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	call("SetAutoconnect", &a, true)
+	call("SetAutoconnect", &b, true)
+	if len(s.Snapshot().Networks) != 0 {
+		t.Fatal("setting preferences connected a network")
+	}
+	call("StartNetwork", &c, false)
+	wait(c, "Running")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	x := wait(a, "Running")
+	wait(b, "Running")
+	if len(s.Snapshot().Networks) != 2 {
+		t.Fatal("manually started network carried over")
+	}
+	call("SetAutoconnect", &a, false)
+	if n := wait(a, "Running"); n.ConfigPending || n.Node.InstanceID != x.Node.InstanceID {
+		t.Fatal("preference change affected active connection")
+	}
+	call("StopNetwork", &b, false)
+	wait(b, "Stopped")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	wait(b, "Running")
+	if len(s.Snapshot().Networks) != 1 {
+		t.Fatal("manual stop or start overrode user choices")
+	}
 }

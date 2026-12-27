@@ -17,7 +17,7 @@ func openEncrypted(path string, protect func([]byte, bool) ([]byte, error)) (*St
 	s := &Store{dir: filepath.Dir(path), profiles: map[string]domain.Profile{}, secrets: map[string]string{}}
 	s.commitProtected = func(meta, keys []byte) error {
 		// Both halves become visible in one atomic rename. No plaintext
-		// generations, recovery files, logs or auto-start intents live here.
+		// generations, recovery files, logs or last-session state live here.
 		plain, err := json.Marshal(struct{ Profiles, Secrets json.RawMessage }{meta, keys})
 		if err != nil {
 			return err
@@ -62,7 +62,7 @@ func openEncrypted(path string, protect func([]byte, bool) ([]byte, error)) (*St
 		return nil, ErrStorage
 	}
 	for id, p := range meta.Profiles {
-		if id != p.ID || !ValidID(id) || p.Revision == 0 || p.Autoconnect || Validate(p, keys[id]) != nil {
+		if id != p.ID || !ValidID(id) || p.Revision == 0 || Validate(p, keys[id]) != nil {
 			return nil, ErrStorage
 		}
 		p.HasSecret = true

@@ -35,6 +35,13 @@ func TestMacEncryptedStore(t *testing.T) {
 	if err != nil || secret != key || !p.HasSecret {
 		t.Fatal("reopen failed")
 	}
+	if p.Autoconnect {
+		t.Fatal("autoconnect must be opt-in")
+	}
+	p, err = s.SetAutoconnect(p.ID, true, p.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p.Features.Portal = domain.Portal{Enabled: true, Listen: "127.0.0.1:51820"}
 	p.Hostname = "edited"
 	p, err = s.Save(p, "", p.Revision)
@@ -58,7 +65,7 @@ func TestMacEncryptedStore(t *testing.T) {
 		t.Fatal("portal key persistence")
 	}
 	p, secret, err = s.Get(p.ID)
-	if err != nil || secret != key || p.Hostname != "edited" {
+	if err != nil || secret != key || p.Hostname != "edited" || !p.Autoconnect {
 		t.Fatal("edit failed")
 	}
 	if err = s.Delete(p.ID, p.Revision); err != nil {

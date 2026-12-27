@@ -25,6 +25,9 @@ import (
 
 // App owns view state only; its fields are mutated on the window thread.
 type App struct {
+	startup                                   startupPreferences
+	login                                     loginItems
+	openAtLogin                               bool
 	scope                                     string
 	trayNetworks                              string
 	stats                                     statistics
@@ -88,15 +91,12 @@ func OpenPortable(client Caller) *App { return openWindow(client, false, true) }
 
 func openWindow(client Caller, test, portable bool) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	var dir string
-	var dirErr error
+	dir, dirErr := preferenceDirectory()
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
 		title += " " + version.Desktop
 		stateKey = ""
-	} else {
-		dir, dirErr = preferenceDirectory()
 	}
 	prefs := Preferences{Theme: "system"}
 	var prefErr error
@@ -104,9 +104,20 @@ func openWindow(client Caller, test, portable bool) *App {
 		prefs, prefErr = loadPreferences(dir)
 	}
 	a := &App{client: client, portable: portable, ctx: ctx, cancel: cancel, test: test, page: "overview", preferences: prefs, preferenceDir: dir, sessionID: newSessionID(), theme: appearanceTheme(prefs.Theme, mygo.Theme.IsDark())}
+	if portable {
+		a.login = mygo.App
+		a.openAtLogin = a.login.OpenAtLogin()
+		if dirErr == nil {
+			var err error
+			a.startup, err = loadStartup(dir)
+			if err != nil {
+				a.problem = "启动设置不可用，已显示主窗口。可在设置中重新保存。"
+			}
+		}
+	}
 	if dirErr != nil {
 		a.preferenceDir = ""
-		a.problem = "用户配置目录不可用，外观与窗口设置暂不保存。"
+		a.problem = "用户配置目录不可用，窗口设置暂不保存。"
 	} else if !portable {
 		mygo.App.SetWindowStateStore(windowPreferenceStore{dir: dir})
 	}
@@ -114,7 +125,7 @@ func openWindow(client Caller, test, portable bool) *App {
 		a.problem = "本地外观设置损坏，已恢复默认外观；网络配置不受影响。"
 	}
 	a.windowsCaption = runtime.GOOS == "windows"
-	options := mygo.WindowOptions{Title: title, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view),
+	options := mygo.WindowOptions{Title: title, Hidden: a.startup.Hidden, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view),
 		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: a.windowsCaption}
 	if runtime.GOOS == "darwin" {
 		options.TitleBarStyle = mygo.TitleBarHiddenInset
@@ -126,14 +137,22 @@ func openWindow(client Caller, test, portable bool) *App {
 		a.installExitConfirmation()
 		a.installTray()
 	}
-	a.foreground.Store(true)
-	a.win.OnFocus(func() { a.foreground.Store(true) })
+	a.foreground.Store(!options.Hidden)
+	a.win.OnFocus(func() {
+		a.foreground.Store(true)
+		if a.login != nil {
+			a.openAtLogin = a.login.OpenAtLogin()
+		}
+	})
 	a.win.OnBlur(func() { a.foreground.Store(false); a.revealSecret = false; a.win.Invalidate() })
 	a.win.OnHide(func() { a.foreground.Store(false); a.revealSecret = false })
 	a.win.OnMinimize(func() { a.foreground.Store(false); a.revealSecret = false })
 	a.win.OnRestore(func() { a.foreground.Store(true) })
 	offTheme := mygo.Theme.OnUpdated(func() { a.win.Update(func() { a.theme = appearanceTheme(a.preferences.Theme, mygo.Theme.IsDark()) }) })
 	a.win.OnClosed(func() { a.secret = ""; a.importText = ""; a.foreground.Store(false); offTheme(); cancel() })
+	if options.Hidden {
+		a.startInTray()
+	}
 	go a.presence()
 	go a.poll()
 	return a
@@ -194,7 +213,7 @@ func friendlyError(err error) string {
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "PORTABLE_HELPER_EXITED"):
-		return "临时网络进程已退出，请根据错误弹窗检查后重新打开便携版。"
+		return "临时网络进程已退出，请根据错误弹窗检查后重新打开应用。"
 	case strings.Contains(s, "UNAUTHORIZED") || strings.Contains(s, "permission denied"):
 		return "当前账户未获管理授权。请由管理员修复安装或重新授权。"
 	case strings.Contains(s, "VERSION_MISMATCH") || strings.Contains(s, "版本不兼容"):
@@ -484,13 +503,13 @@ func (a *App) view(c *ui.Context) {
 			}
 			ui.Scroll(c.Key("body-" + body)).Grow(1).MinHeight(0).Padding(gutter(c)).Gap(gap).Children(func() {
 				if a.portable && !a.connected && a.connectionStatus == "exited" {
-					a.banner(c, "便携版网络进程已退出", a.connectionProblem, kit.ColorWarning)
+					a.banner(c, "网络进程已退出", a.connectionProblem, kit.ColorWarning)
 				} else if a.portable && !a.connected {
 					message := "首次启动需解压组件并检查本地连接。如有错误，请关闭窗口后重新启动。"
 					if macPortable {
 						message = "请在 macOS 授权框中允许创建虚拟网卡，随后会自动检查网络组件。"
 					}
-					a.banner(c, "等待便携版网络进程", message, kit.ColorWarning)
+					a.banner(c, "等待网络进程启动", message, kit.ColorWarning)
 				} else if !a.connected {
 					message := a.connectionProblem
 					if message == "" {
@@ -726,10 +745,14 @@ func (a *App) networks(c *ui.Context) {
 		active := isActive(state)
 		pending := state == "Running" && network.ConfigPending
 		target := deleteTarget{p.ID, p.Revision}
+		compactActions := contentWidth(c) < 690
 		card(c, func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, p.Name).Grow(1).MinWidth(0).FontSize(20).Bold().TextColor(c.Theme().Text).MaxLines(1).Ellipsis("…").Tooltip(p.Name)
+					if a.portable && compactActions {
+						a.networkStartup(c, p)
+					}
 					if pending {
 						kit.Chip(c, kit.ChipOptions{Label: "配置待生效", Color: kit.ColorWarning, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
 					}
@@ -774,6 +797,9 @@ func (a *App) networks(c *ui.Context) {
 					a.confirmExport = true
 				}
 				ui.Spacer(c)
+				if a.portable && !compactActions {
+					a.networkStartup(c, p)
+				}
 				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || active) {
 					a.deleting = target
 				}
@@ -829,8 +855,9 @@ func (a *App) logs(c *ui.Context) {
 // settings offers explicit autoconnect, repair guidance and separate product/upstream metadata.
 func (a *App) settings(c *ui.Context) {
 	if a.portable {
+		a.startupSettings(c)
 		card(c, func() {
-			section(c, portablePlatform()+" 便携版", "无需安装系统服务。退出应用时停止网络进程。")
+			section(c, "EasyTier Desktop · "+portablePlatform(), "网络随应用运行，确认退出后断开所有网络。")
 			if a.tray != nil {
 				hint := "点「收起到托盘」保持后台连接。左键单击托盘图标恢复窗口，右键可断开或退出。"
 				if macPortable {
@@ -848,7 +875,6 @@ func (a *App) settings(c *ui.Context) {
 				status = "双向认证自检通过"
 			}
 			a.detail(c, "管理接口", status)
-			ui.Text(c, "确认退出应用后，所有网络都会断开，已保存的配置会保留。").FontSize(12)
 			ui.Text(c, "此版本不会自动添加防火墙放行规则。").FontSize(12)
 			if action(c, "export-settings", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
 				a.exportDiagnostics()
