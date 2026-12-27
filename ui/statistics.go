@@ -13,8 +13,9 @@ import (
 )
 
 type statistics struct {
-	history metricHistory
-	window  time.Duration
+	history   metricHistory
+	window    time.Duration
+	collapsed bool
 }
 
 func rateLabel(v float64) string {
@@ -81,12 +82,8 @@ func (p plotSpec) domain() *chart.Domain {
 	return &chart.Domain{Min: 0, Max: top}
 }
 
-func (p plotSpec) legend(c *ui.Context, condensed bool) {
-	gap, size := float32(20), float32(19)
-	if condensed {
-		gap, size = 12, 14
-	}
-	ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
+func (p plotSpec) legend(c *ui.Context) {
+	ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
 		for _, s := range p.series {
 			last := s.Points[len(s.Points)-1].Y
 			value := "—"
@@ -96,80 +93,66 @@ func (p plotSpec) legend(c *ui.Context, condensed bool) {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(9, 9).Radius(3).Background(s.Color)
 				ui.Text(c, s.Label).FontSize(12).TextColor(c.Theme().TextMuted)
-				ui.Text(c, value).Bold().FontSize(size)
+				ui.Text(c, value).Bold().FontSize(15)
 			})
 		}
 	})
 }
 
-// Keep the overview small enough to leave the peer list in view.
-func (a *App) ratePreview(c *ui.Context) {
-	samples := a.stats.history.recent(time.Minute)
-	p := trafficPlot(c, samples)
-	kit.Card(c, kit.CardOptions{}, func() {
-		ui.Row(c).FillWidth().Padding(10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-			p.legend(c, true)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				if y := p.domain(); !stacked(c) && len(samples) > 2 && y != nil {
-					_, _ = chart.Sparkline(c.Key("rate-trend"), chart.CartesianOptions{
-						Options: chart.Options{Label: "近 1 分钟收发速率", Height: 38}, Series: p.series, YDomain: y,
-					})
-				}
-			})
-			if action(c, "view-stats", "统计图表", kit.ButtonGhost, lucide.ChartLine(), false) {
-				a.page = "stats"
-			}
-		})
-	})
-}
-
-func (a *App) statisticsPage(c *ui.Context) {
+// The overview owns the charts and keeps the peer list accessible when folded.
+func (a *App) overviewStats(c *ui.Context) {
 	s := &a.stats
 	if s.window == 0 {
 		s.window = 5 * time.Minute
 	}
 	samples := s.history.recent(s.window)
-	if !a.hasSample() || len(samples) == 0 {
-		card(c, func() {
-			if a.connected && a.snapshot.ObservedState == "Running" {
-				section(c, "等待网络采样", "取得有效数据后，图表会自动更新。")
-			} else {
-				section(c, "尚未连接网络", "连接后可查看收发速率、在线节点、延迟与丢包率。")
-				if action(c, "stats-networks", "我的网络", kit.ButtonOutline, lucide.Network(), false) {
-					a.page = "networks"
-				}
-			}
-		})
+	if len(samples) == 0 {
 		return
 	}
 	end := samples[len(samples)-1].at.Local()
-	ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-		space := contentWidth(c) - 262
-		if !stacked(c) {
-			space -= 140
-		}
-		if p, ok := a.displayProfile(); ok {
-			ui.Text(c, p.Name).FontSize(17).Bold().MaxLines(1).Ellipsis("…").Tooltip(p.Name).MaxWidth(space)
-		}
-		if !stacked(c) {
-			ui.Text(c, "采样 "+end.Format("15:04:05")).FontSize(12).TextColor(c.Theme().TextMuted)
-		}
-		ui.Spacer(c)
-		for _, n := range []int{1, 5, 15} {
-			window := time.Duration(n) * time.Minute
-			variant := kit.ButtonGhost
-			if window == s.window {
-				variant = kit.ButtonPrimary
+	kit.Card(c, kit.CardOptions{}, func() {
+		ui.Row(c).FillWidth().Padding(9, 12, 9, 16).Gap(6).AlignItems(ui.Center).Children(func() {
+			if !stacked(c) || !s.collapsed {
+				ui.Text(c, "网络统计").FontSize(16).Bold()
 			}
-			label := fmt.Sprintf("%d 分钟", n)
-			if action(c, "stats-"+label, label, variant, nil, false) {
-				s.window = window
-				samples = s.history.recent(window)
+			if s.collapsed {
+				ui.Spacer(c)
+				trafficPlot(c, samples[len(samples)-1:]).legend(c)
+			} else {
+				if !stacked(c) {
+					ui.Text(c, "采样 "+end.Format("15:04:05")).FontSize(12).TextColor(c.Theme().TextMuted)
+				}
+				ui.Spacer(c)
+				for _, n := range []int{1, 5, 15} {
+					window := time.Duration(n) * time.Minute
+					variant := kit.ButtonGhost
+					if window == s.window {
+						variant = kit.ButtonPrimary
+					}
+					label := fmt.Sprintf("%d 分钟", n)
+					if action(c, "stats-"+label, label, variant, nil, false) {
+						s.window = window
+						samples = s.history.recent(window)
+					}
+				}
 			}
+			label, icon := "收起", lucide.ChevronUp()
+			if s.collapsed {
+				label, icon = "展开图表", lucide.ChevronDown()
+			}
+			if action(c, "toggle-charts", label, kit.ButtonGhost, icon, false) {
+				s.collapsed = !s.collapsed
+			}
+		})
+		if !s.collapsed {
+			drawCharts(c, samples, end)
 		}
 	})
+}
+
+func drawCharts(c *ui.Context, samples []metricSample, end time.Time) {
 	traffic := trafficPlot(c, samples)
-	nodes := plotSpec{title: "在线节点", curve: native.CurveStep, format: func(y float64) string { return fmt.Sprintf("%.0f", y) }, series: []chart.Series{
+	nodes := plotSpec{title: "节点数量", curve: native.CurveStep, format: func(y float64) string { return fmt.Sprintf("%.0f", y) }, series: []chart.Series{
 		metricSeries(samples, "online", "在线", c.Theme().Accent, func(m metricSample) float64 { return m.online }),
 		metricSeries(samples, "direct", "直连", chart.SeriesColor(c, 1), func(m metricSample) float64 { return m.direct }),
 	}}
@@ -184,14 +167,18 @@ func (a *App) statisticsPage(c *ui.Context) {
 		metricSeries(samples, "loss", "平均", lossColor, func(m metricSample) float64 { return m.loss }),
 	}}
 	for _, pair := range [][2]plotSpec{{traffic, nodes}, {delay, loss}} {
-		if contentWidth(c) < 820 {
+		if contentWidth(c) < 780 {
 			for _, p := range pair {
 				p.panel(c, end)
 			}
 		} else {
-			ui.Row(c).FillWidth().Gap(gap).AlignItems(ui.Start).Children(func() {
-				for _, p := range pair {
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() { p.panel(c, end) })
+			ui.Row(c).FillWidth().Children(func() {
+				for i, p := range pair {
+					column := ui.Column(c).Grow(1).MinWidth(0)
+					if i > 0 {
+						column.BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border)
+					}
+					column.Children(func() { p.panel(c, end) })
 				}
 			})
 		}
@@ -203,58 +190,56 @@ func (a *App) statisticsPage(c *ui.Context) {
 			break
 		}
 	}
-	ui.Text(c, hint).FontSize(12).TextColor(c.Theme().TextMuted)
+	ui.Text(c, hint).Padding(0, 16, 12).FontSize(12).TextColor(c.Theme().TextMuted)
 }
 
 func (p plotSpec) panel(c *ui.Context, end time.Time) {
-	kit.Card(c.Key(p.title), kit.CardOptions{}, func() {
-		ui.Column(c).FillWidth().Padding(16, 16, 8).Gap(9).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Text(c, p.title).FontSize(16).Bold()
-				ui.Spacer(c)
-				for _, series := range p.series {
-					peak := peakValue(series)
-					if peak < 0 {
-						continue
-					}
-					label := "峰值 "
-					if len(p.series) > 1 {
-						label = series.Label + label
-					}
-					ui.Text(c, label+p.format(peak)).FontSize(12).TextColor(c.Theme().TextMuted)
+	ui.Column(c.Key(p.title)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Padding(12, 16, 0).Gap(5).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, p.title).FontSize(16).Bold()
+			ui.Spacer(c)
+			for _, series := range p.series {
+				peak := peakValue(series)
+				if peak < 0 {
+					continue
 				}
-			})
-			p.legend(c, stacked(c))
-			height := float32(136)
-			if _, h := c.Size(); h < 680 {
-				height = 106
+				label := "峰值 "
+				if len(p.series) > 1 {
+					label = series.Label + label
+				}
+				ui.Text(c, label+p.format(peak)).FontSize(12).TextColor(c.Theme().TextMuted)
 			}
-			y := p.domain()
-			if y == nil || len(p.series[0].Points) < 2 {
-				hint := "暂无可用的节点数据"
-				if y != nil || p.series[0].ID == "rx" {
-					hint = "等待下一次采样"
-				}
-				ui.Box(c).FillWidth().Height(height + 58).Center().Children(func() {
-					ui.Text(c, hint).FontSize(13).TextColor(c.Theme().TextMuted)
-				})
-				return
+		})
+		p.legend(c)
+		height := float32(90)
+		if _, h := c.Size(); h < 680 {
+			height = 76
+		}
+		y := p.domain()
+		if y == nil || len(p.series[0].Points) < 2 {
+			hint := "暂无可用的节点数据"
+			if y != nil || p.series[0].ID == "rx" {
+				hint = "等待下一次采样"
 			}
-			// Reserve space for the keyboard/pointer readout so hovering a
-			// chart doesn't push the next row away from the cursor.
-			area := ui.Column(c).FillWidth().MinWidth(0).MinHeight(height + 58)
-			state := ui.Local(area, "inspect", func() chart.State { return chart.State{Selected: -1} })
-			area.Children(func() {
-				_, err := chart.Composed(c, chart.CartesianOptions{
-					Options: chart.Options{Label: p.title, Height: height, State: state},
-					Series:  p.series, Curve: p.curve, YDomain: y,
-					XAxis: chart.Axis{Ticks: 3, Format: func(v float64) string { return end.Add(time.Duration(v * float64(time.Second))).Format("15:04:05") }},
-					YAxis: chart.Axis{Ticks: 3, Format: p.format},
-				})
-				if err != nil {
-					ui.Text(c, "图表数据暂不可用").TextColor(c.Theme().TextMuted)
-				}
+			ui.Box(c).FillWidth().Height(height + 58).Center().Children(func() {
+				ui.Text(c, hint).FontSize(13).TextColor(c.Theme().TextMuted)
 			})
+			return
+		}
+		// Reserve space for the keyboard/pointer readout so hovering a
+		// chart doesn't push the next row away from the cursor.
+		area := ui.Column(c).FillWidth().MinWidth(0).MinHeight(height + 58)
+		state := ui.Local(area, "inspect", func() chart.State { return chart.State{Selected: -1} })
+		area.Children(func() {
+			_, err := chart.Composed(c, chart.CartesianOptions{
+				Options: chart.Options{Label: p.title, Height: height, State: state},
+				Series:  p.series, Curve: p.curve, YDomain: y,
+				XAxis: chart.Axis{Ticks: 3, Format: func(v float64) string { return end.Add(time.Duration(v * float64(time.Second))).Format("15:04:05") }},
+				YAxis: chart.Axis{Ticks: 3, Format: p.format},
+			})
+			if err != nil {
+				ui.Text(c, "图表数据暂不可用").TextColor(c.Theme().TextMuted)
+			}
 		})
 	})
 }

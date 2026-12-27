@@ -152,8 +152,8 @@ func (a *App) overview(c *ui.Context) {
 	if a.snapshot.LastError != "" {
 		a.banner(c, "网络状态异常", a.snapshot.LastError, kit.ColorWarning)
 	}
-	if a.hasSample() && len(a.stats.history.samples) > 0 {
-		a.ratePreview(c)
+	if a.hasSample() {
+		a.overviewStats(c)
 	}
 	a.peerPanel(c, true)
 	if ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {

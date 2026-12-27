@@ -47,7 +47,7 @@ func (a *App) navigation(c *ui.Context, rail bool) {
 		icon      *ui.SVG
 	}{
 		{"overview", "连接概览", lucide.LayoutDashboard()}, {"networks", "我的网络", lucide.Network()},
-		{"nodes", "在线节点", lucide.Users()}, {"stats", "统计图表", lucide.ChartLine()}, {"logs", "运行日志", lucide.ScrollText()}, {"settings", "设置与关于", lucide.Settings()},
+		{"nodes", "在线节点", lucide.Users()}, {"logs", "运行日志", lucide.ScrollText()}, {"settings", "设置与关于", lucide.Settings()},
 	} {
 		opts := kit.ButtonOptions{Label: nav.label, Icon: nav.icon, FullWidth: true, Align: kit.ButtonAlignStart, Variant: kit.ButtonGhost}
 		if rail {

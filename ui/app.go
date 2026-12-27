@@ -89,7 +89,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R15"
+		title += " · 便携版 R16"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -532,8 +532,6 @@ func (a *App) view(c *ui.Context) {
 					a.networks(c)
 				case "nodes":
 					a.nodes(c)
-				case "stats":
-					a.statisticsPage(c)
 				case "logs":
 					a.logs(c)
 				case "settings":
@@ -599,7 +597,7 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R15").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R16").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
@@ -607,7 +605,7 @@ func (a *App) sidebar(c *ui.Context) {
 
 // topbar keeps timestamps and refresh controls separate from network state.
 func (a *App) topbar(c *ui.Context) {
-	titles := map[string]string{"overview": "连接概览", "networks": "我的网络", "nodes": "在线节点", "stats": "统计图表", "logs": "运行日志", "settings": "设置与关于"}
+	titles := map[string]string{"overview": "连接概览", "networks": "我的网络", "nodes": "在线节点", "logs": "运行日志", "settings": "设置与关于"}
 	height := float32(62)
 	if _, h := c.Size(); h < 650 || stacked(c) {
 		height = 50

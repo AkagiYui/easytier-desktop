@@ -126,18 +126,20 @@ func TestStatisticsViews(t *testing.T) {
 			}
 		}
 		save()
-		if err := tt.Click("统计图表"); err != nil {
-			t.Fatal(err)
+		if a.page != "overview" || tt.HasText("统计图表") || !tt.HasText("网络统计") || !tt.HasText("office-nas") {
+			t.Fatal("expected charts on overview with peers and no standalone navigation", tt.Texts())
 		}
-		tt.Frame()
-		save()
-		for _, label := range []string{"收发速率", "在线节点", "节点延迟", "节点丢包率", "直连", "平均"} {
+		for _, label := range []string{"收发速率", "节点数量", "在线节点", "节点延迟", "节点丢包率", "直连", "平均"} {
 			if !tt.HasText(label) {
 				t.Fatal(tc.width, label, tt.Texts())
 			}
 		}
 		if tc.width == 1180 {
-			tt.Move(452, 260)
+			header, ok := tt.Find("收发速率")
+			if !ok {
+				t.Fatal("missing chart header")
+			}
+			tt.Move(header.X+210, header.Y+90)
 			tt.Frame()
 			if !tt.HasText("接收:") || !tt.HasText("发送:") {
 				t.Fatal("hover lacks paired readings", tt.Texts())
@@ -154,9 +156,23 @@ func TestStatisticsViews(t *testing.T) {
 		if err := tt.Click("15 分钟"); err != nil || a.stats.window != 15*time.Minute {
 			t.Fatal("window", err)
 		}
+		if err := tt.Click("收起"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasText("节点延迟") || !tt.HasText("展开图表") || !tt.HasText("office-nas") || !tt.HasText("KB/s") {
+			t.Fatal("folding failed", tt.Texts())
+		}
+		if err := tt.Click("展开图表"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("节点延迟") || a.stats.window != 15*time.Minute || a.page != "overview" {
+			t.Fatal("expanding lost range or changed page")
+		}
 		a.connected = false
 		tt.Frame()
-		if tt.HasText("1 分钟") || !tt.HasText("尚未连接网络") {
+		if tt.HasText("1 分钟") || tt.HasText("网络统计") {
 			t.Fatal("stale chart")
 		}
 	}
@@ -174,7 +190,6 @@ func TestPartialAndIdleMetrics(t *testing.T) {
 	s.PeersTruncated = false
 	s.PeersTotal = 0
 	a := peerExample()
-	a.page = "stats"
 	a.snapshot = s
 	a.stats.history.record(s)
 	tt := ui.NewTester(a.view, 1180, 820)

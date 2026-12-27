@@ -9,7 +9,7 @@ on:
         default: macos-26
         options: [macos-26, macos-15, mac-mini]
       repackage:
-        description: Package the verified portable files from the existing R15 release
+        description: Package the verified portable files from the existing R16 release
         type: boolean
         default: false
       publish:
@@ -68,15 +68,15 @@ jobs:
             target: x86_64-pc-windows-gnu
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
-            asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R15.exe
-            installer: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R15.exe
+            asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R16.exe
+            installer: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R16.exe
           - host: ${{ inputs.macos_runner || 'macos-26' }}
             platform: macos
             target: aarch64-apple-darwin
             protoc: osx-aarch_64
             digest: a7b51b2113862690fa52c62f8891a6037bafb9db88d4f9924c486de9d9bb89d5
-            asset: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R15.zip
-            installer: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R15.dmg
+            asset: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R16.zip
+            installer: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R16.dmg
     runs-on: ${{ matrix.host }}
     steps:
       - name: Verify self-hosted Apple Silicon runner
@@ -98,11 +98,11 @@ jobs:
         run: |
           file="${{ matrix.asset }}"
           # Resolve the published digest separately from the binary download.
-          digest=$(curl -fsSL --retry 4 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v0.1.0-r15" |
+          digest=$(curl -fsSL --retry 4 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v0.1.0-r16" |
             jq -er --arg name "${file##*/}" '.assets[] | select(.name == $name) | .digest')
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           mkdir -p "$(dirname "$file")"
-          curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.1.0-r15/${file##*/}" -o "$file"
+          curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.1.0-r16/${file##*/}" -o "$file"
           echo "${digest#sha256:}  $file" | shasum -a 256 -c -
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -191,7 +191,7 @@ jobs:
   release:
     needs: test-setup
     concurrency: publish-portable-release
-    if: (github.ref == 'refs/heads/main' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0-r15')
+    if: (github.ref == 'refs/heads/main' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0-r16')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -208,17 +208,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          exe=EasyTier-Desktop-0.1.0-Windows-x64-Portable-R15.exe
-          mac=EasyTier-Desktop-0.1.0-macOS-arm64-R15.zip
-          setup=EasyTier-Desktop-0.1.0-Windows-x64-Setup-R15.exe
-          dmg=EasyTier-Desktop-0.1.0-macOS-arm64-R15.dmg
+          exe=EasyTier-Desktop-0.1.0-Windows-x64-Portable-R16.exe
+          mac=EasyTier-Desktop-0.1.0-macOS-arm64-R16.zip
+          setup=EasyTier-Desktop-0.1.0-Windows-x64-Setup-R16.exe
+          dmg=EasyTier-Desktop-0.1.0-macOS-arm64-R16.dmg
           for file in "$exe" "$mac" "$setup" "$dmg"; do test -s "$file"; done
           if [[ "${{ inputs.repackage }}" == true ]]; then
             sha256sum "$setup" "$dmg" > SHA256SUMS-installers
-            gh release upload v0.1.0-r15 "$setup" "$dmg" SHA256SUMS-installers
+            gh release upload v0.1.0-r16 "$setup" "$dmg" SHA256SUMS-installers
           else
             sha256sum "$exe" "$mac" "$setup" "$dmg" > SHA256SUMS
-            gh release create v0.1.0-r15 "$exe" "$mac" "$setup" "$dmg" SHA256SUMS \
-              --target "$GITHUB_SHA" --title "EasyTier Desktop 0.1.0 R15" \
-              --notes "非官方测试版，内置 EasyTier v2.7.2。新增实时收发速率、节点数、延迟和丢包率图表，支持响应式布局和 TOML 导出。导出文件包含明文密钥，请妥善保存。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
+            gh release create v0.1.0-r16 "$exe" "$mac" "$setup" "$dmg" SHA256SUMS \
+              --target "$GITHUB_SHA" --title "EasyTier Desktop 0.1.0 R16" \
+              --notes "非官方测试版，内置 EasyTier v2.7.2。连接概览内显示实时收发速率、节点数、延迟和丢包率图表，支持响应式布局和 TOML 导出。导出文件包含明文密钥，请妥善保存。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
           fi
