@@ -66,11 +66,7 @@ func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 			t.Fatalf("missing version before first sync: %s", label)
 		}
 	}
-	hint := "退出后断网，保留配置"
-	if macPortable {
-		hint = "关窗保持连接，退出则断网"
-	}
-	if !tt.HasText("EasyTier Desktop · "+portablePlatform()) || !tt.HasText(hint) || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
+	if !tt.HasText("EasyTier Desktop · "+portablePlatform()) || !tt.HasText("确认退出后断开所有网络") || tt.HasText("退出后断网，保留配置") || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
 		t.Fatal("portable settings describe an installed service or omit the session lifetime")
 	}
 	a.page = "overview"

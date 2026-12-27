@@ -37,11 +37,10 @@ func TestPortableTrayState(t *testing.T) {
 	a.tray = new(mygo.Tray)
 	a.windowsCaption = !macPortable
 	tt := ui.NewTester(a.view, 900, 600)
-	if macPortable {
-		if tt.HasText(trayLabel) || tt.HasText("收起到菜单栏") || !tt.HasText("关窗保持连接，退出则断网") {
-			t.Fatal(tt.Texts())
-		}
-	} else if !tt.HasText(trayLabel) || !tt.HasText("收起保持连接，退出则断网") {
+	if tt.HasText(trayLabel) == macPortable || tt.HasText("收起到菜单栏") {
+		t.Fatal("unexpected tray button")
+	}
+	if !tt.HasText("网络进程就绪") || tt.HasText("退出则断网") || tt.HasText("退出后断网，保留配置") {
 		t.Fatal(tt.Texts())
 	}
 	if !strings.Contains(a.trayStatus(), "在线对端 6") {

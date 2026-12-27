@@ -607,16 +607,6 @@ func (a *App) sidebar(c *ui.Context) {
 				label, color = "网络进程就绪", kit.ColorSuccess
 			}
 			kit.Chip(c, kit.ChipOptions{Label: label, Color: color, Icon: lucide.Activity(), Variant: kit.ChipSoft})
-			hint := "关闭窗口后，网络继续运行"
-			if a.portable {
-				hint = "退出后断网，保留配置"
-				if macPortable {
-					hint = "关窗保持连接，退出则断网"
-				} else if a.tray != nil {
-					hint = "收起保持连接，退出则断网"
-				}
-			}
-			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
 				ui.Text(c, "v"+version.Desktop).FontSize(11).TextColor(t.MutedForeground)
 			}
