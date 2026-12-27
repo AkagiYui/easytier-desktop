@@ -1,6 +1,13 @@
 name: Portable release
 on:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Apple Silicon runner
+        type: choice
+        required: true
+        default: macos-26
+        options: [macos-26, macos-15]
   push:
     tags: ['v*-r*']
 
@@ -8,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: portable-release
+  group: portable-release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -39,6 +46,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" dir --redact=100 --no-banner .
 
   build:
+    name: Build ${{ matrix.platform }} on ${{ matrix.host }}
     needs: scan
     timeout-minutes: 75
     strategy:
@@ -51,7 +59,7 @@ jobs:
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
             asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe
-          - host: macos-15
+          - host: ${{ inputs.macos_runner || 'macos-26' }}
             platform: macos
             target: aarch64-apple-darwin
             protoc: osx-aarch_64
@@ -113,6 +121,7 @@ jobs:
 
   release:
     needs: build
+    concurrency: publish-portable-release
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/tags/v0.1.0-r13'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -137,4 +146,3 @@ jobs:
           gh release create v0.1.0-r13 "$exe" "$mac" SHA256SUMS \
             --target "$GITHUB_SHA" --title "EasyTier Desktop 0.1.0 R13" \
             --notes "非官方便携测试版，内置 EasyTier v2.7.2。支持 Magic DNS、ACL、WireGuard 门户、出口节点及多线程配置。Windows x64 未做发行者签名，macOS 13+ Apple Silicon 使用本地签名，未经公证。请核对 SHA256SUMS。"
-
