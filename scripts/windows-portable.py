@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Make one portable GUI EXE with the authenticated Windows pair and Wintun."""
-from desktop_version import EXE, PATCHES, VERSION
+from desktop_version import EXE, PATCHES, VERSION, WINDOWS_VERSION
 from portable_licenses import license_files
 import hashlib
 import json
@@ -55,10 +55,14 @@ files = {
     'bin/easytier-core.exe': (source/'easytier-core.exe',pair['core_sha256']),
     'bin/easytier-cli.exe': (source/'easytier-cli.exe',pair['cli_sha256']),
     'bin/wintun.dll': (root/'resources/easytier/windows-amd64/wintun.dll',pinned['wintun.dll']),
-    'bin/manifest.json': (manifest,digest(manifest)),
 }
 with tempfile.TemporaryDirectory(dir=cache,prefix='portable-') as tmp:
     work = Path(tmp)
+    # Stamp the packaged copy only. The cached core can serve multiple desktop releases.
+    record['product_version'] = VERSION
+    manifest = work/'manifest.json'
+    manifest.write_text(json.dumps(record, indent=2)+'\n')
+    files['bin/manifest.json'] = (manifest, digest(manifest))
     for file in (root/'cmd/portable').glob('*.go'):
         shutil.copyfile(file,work/file.name)
     payload = work/'payload.zip'
@@ -81,7 +85,7 @@ with tempfile.TemporaryDirectory(dir=cache,prefix='portable-') as tmp:
                    cwd=root,check=True)
     resource = (root/'packaging/windows/portable.rc').read_text()
     (work/'app.rc').write_text(resource.replace('@VERSION@', VERSION)
-                               .replace('@NUMERIC@', VERSION.replace('.', ',')), encoding='ascii')
+                               .replace('@NUMERIC@', WINDOWS_VERSION.replace('.', ',')), encoding='ascii')
     subprocess.run([os.environ.get('WINDRES','x86_64-w64-mingw32-windres'),
                     '-i','app.rc','-O','coff','-o','app_windows_amd64.syso'],cwd=work,check=True)
     subprocess.run([go,'vet','-buildvcs=false','-tags=portable','.'],**args)

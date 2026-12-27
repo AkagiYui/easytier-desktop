@@ -1,19 +1,29 @@
-"""Shared release identity for the portable app and its two installers."""
+"""Desktop release identity and the independently pinned portable EasyTier core."""
 import json
 import os
 from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = (ROOT / 'internal/version/portable.txt').read_text().strip()
-if not re.fullmatch(r'(?:(?:0|[1-9][0-9]*)\.){3}[1-9][0-9]*', VERSION):
-    raise SystemExit('Expected an EasyTier version and a positive desktop revision')
+
+
+def stable_version(filename):
+    value = (ROOT / 'internal/version' / filename).read_text().strip()
+    if not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', value):
+        raise SystemExit(f'{filename}: expected a stable version X.Y.Z')
+    return value
+
+
+VERSION = stable_version('desktop.txt')
+CORE = stable_version('portable-core.txt')
 if any(int(n) > 65535 for n in VERSION.split('.')):
     raise SystemExit('Version exceeds the Windows file version range')
-CORE, REVISION = VERSION.rsplit('.', 1)
+# Only the binary PE resource needs a fourth WORD. Display strings stay X.Y.Z.
+WINDOWS_VERSION = VERSION + '.0'
 PATCHES = ROOT / 'patches' / 'upstream-rpc' / ('v' + CORE)
-if json.loads((PATCHES / 'provenance.json').read_text())['version'] != CORE:
-    raise SystemExit('Release version does not match pinned EasyTier provenance')
+PROVENANCE = json.loads((PATCHES / 'provenance.json').read_text())
+if PROVENANCE['version'] != CORE:
+    raise SystemExit('Portable core version does not match pinned EasyTier provenance')
 
 TAG = 'v' + VERSION
 PREFIX = 'EasyTier-Desktop-' + VERSION
@@ -26,6 +36,9 @@ if __name__ == '__main__':
     ref = os.environ.get('GITHUB_REF', '')
     if ref.startswith('refs/tags/') and ref != 'refs/tags/' + TAG:
         raise SystemExit(f'Unexpected tag {ref}, expected {TAG}')
+    upstream = {k: PROVENANCE[k] for k in ('version', 'commit', 'patch_revision', 'patch_sha256')}
+    manifest = dict(product_version=VERSION, easytier=upstream)
     for key, value in dict(version=VERSION, core=CORE, tag=TAG, exe=EXE,
-                           setup=SETUP, zip=ZIP, dmg=DMG).items():
+                           setup=SETUP, zip=ZIP, dmg=DMG,
+                           manifest=json.dumps(manifest, separators=(',', ':'))).items():
         print(f'{key}={value}')

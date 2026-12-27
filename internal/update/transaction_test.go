@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	product "easytier.desktop/internal/version"
 )
 
 func bundle(t *testing.T, root, version string, ready bool) {
@@ -157,6 +159,19 @@ func TestFailedStopRetainsJournalAndNeverRestoresLiveFiles(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(live, "bin/easytier-core"))
 	if !strings.HasPrefix(string(b), "0.1.0-") {
 		t.Fatal("mutated live binary after failed stop")
+	}
+}
+
+func TestDesktopUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	old, current := filepath.Join(dir, "old"), filepath.Join(dir, "current")
+	bundle(t, old, "0.1.0", true)
+	bundle(t, current, product.Desktop, true)
+	if err := checkUpgrade(old, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkUpgrade(current, old); err == nil {
+		t.Fatal("previous desktop version was accepted as an upgrade")
 	}
 }
 

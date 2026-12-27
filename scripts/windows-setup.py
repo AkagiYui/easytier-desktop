@@ -1,5 +1,5 @@
 """Wrap the verified x64 GUI in a per-user installer and compare its payload."""
-from desktop_version import EXE, SETUP, VERSION
+from desktop_version import EXE, SETUP, VERSION, WINDOWS_VERSION
 import hashlib
 import os
 from pathlib import Path
@@ -16,7 +16,7 @@ seven = shutil.which('7zz') or shutil.which('7z')
 if not seven or not src.is_file():
     raise SystemExit('Require 7-Zip and a built Windows portable executable')
 
-if VERSION.encode('utf-16le') not in src.read_bytes():
+if (VERSION + '\0').encode('utf-16le') not in src.read_bytes():
     raise SystemExit('Portable executable does not contain the expected version resource')
 
 with tempfile.TemporaryDirectory(dir=out.parent) as directory:
@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     subprocess.run([os.environ.get('GO', 'go'), 'run', '-buildvcs=false',
                     './scripts/windows-icon', icon], cwd=root, check=True)
     subprocess.run(['makensis', '-V2', '-INPUTCHARSET', 'UTF8', f'-DAPP_ICON={icon}',
-                    f'-DVERSION={VERSION}', f'-DPAYLOAD={src}', f'-DOUTPUT={setup}', root / 'packaging/windows/setup.nsi'],
+                    f'-DVERSION={VERSION}', f'-DNUMERIC_VERSION={WINDOWS_VERSION}',
+                    f'-DPAYLOAD={src}', f'-DOUTPUT={setup}', root / 'packaging/windows/setup.nsi'],
                    check=True)
     subprocess.run([seven, 'x', '-bd', '-y', f'-o{work}', setup, 'EasyTier Desktop.exe'],
                    check=True, stdout=subprocess.DEVNULL)

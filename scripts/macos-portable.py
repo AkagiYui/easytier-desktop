@@ -1,5 +1,5 @@
 """Build the arm64 portable Mac app and a signed, self-contained network helper."""
-from desktop_version import CORE, PATCHES, REVISION, ZIP
+from desktop_version import PATCHES, VERSION, ZIP
 from portable_licenses import license_files
 import hashlib
 import json
@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix='mac-',dir=cache) as work:
         sign(path)
         pair[tool+'_sha256']=digest(path)
     manifest=binary/'manifest.json'
-    manifest.write_text(json.dumps(dict(easytier=pair,target='darwin-arm64',
+    manifest.write_text(json.dumps(dict(product_version=VERSION, easytier=pair,target='darwin-arm64',
         source_sha256=meta['source_sha256'],patch_sha256=meta['patch_sha256'],
         features=meta['features'],release_ready=False),indent=2)+'\n')
     # Retain a testable, byte-identical pair outside the distribution directory.
@@ -105,8 +105,8 @@ func main(){
     (contents/'Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='EasyTier Desktop',CFBundleDisplayName='EasyTier Desktop',
         CFBundleExecutable=gui.name,CFBundleIdentifier='com.easytier.desktop.portable',
-        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion=REVISION,
-        CFBundleShortVersionString=CORE,CFBundleInfoDictionaryVersion='6.0',
+        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion=VERSION,
+        CFBundleShortVersionString=VERSION,CFBundleInfoDictionaryVersion='6.0',
         CFBundleDevelopmentRegion='zh_CN',LSMinimumSystemVersion='13.0',
         LSApplicationCategoryType='public.app-category.utilities',NSHighResolutionCapable=True,
         NSLocalNetworkUsageDescription='连接你配置的 EasyTier 网络并发现局域网中的在线节点。')))

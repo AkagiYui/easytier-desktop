@@ -20,6 +20,7 @@ import (
 	"easytier.desktop/internal/ipc"
 	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/service"
+	"easytier.desktop/internal/version"
 )
 
 const testSecret = "INTEGRATION-SECRET-DO-NOT-EXPORT-7391"
@@ -261,7 +262,7 @@ func TestMalformedMessages(t *testing.T) {
 	}
 	var hello map[string]any
 	call(t, f.client, "Hello", map[string]any{}, &hello)
-	if hello["product_version"] != "0.1.0" {
+	if hello["product_version"] != version.Desktop || hello["core_version"] != version.Core {
 		t.Fatal("service not responsive")
 	}
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Package an authenticated Windows build. Requires Go, OpenSSL 3+, and staged Core/CLI."""
+from desktop_version import SETUP
 import hashlib
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ out.mkdir(exist_ok=True)
 bundle = out / 'windows-amd64-personal'
 openssl = os.environ.get('OPENSSL', 'openssl')
 go = os.environ.get('GO', 'go')
-target = out / 'EasyTier-Desktop-0.1.0-Windows-x64-Setup.exe'
+target = out / SETUP
 
 def run(*args, **kw):
     subprocess.run(args, check=True, **kw)

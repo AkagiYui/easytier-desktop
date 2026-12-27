@@ -1,8 +1,7 @@
 {
-  "product_version": "0.1.0",
   "helper_protocol": {
-    "major": 1,
-    "minor": 1
+    "major": 2,
+    "minor": 0
   },
   "config_schema": 1,
   "easytier_version": "2.7.0",

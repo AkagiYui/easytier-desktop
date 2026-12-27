@@ -14,7 +14,7 @@ SetCompressor /SOLID lzma
 CRCCheck force
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "${VERSION}"
+VIProductVersion "${NUMERIC_VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} Setup"

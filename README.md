@@ -1,6 +1,6 @@
 # EasyTier Desktop
 
-面向 Windows 和 macOS 的非官方 [EasyTier](https://github.com/EasyTier/EasyTier) 桌面客户端。内置 EasyTier v2.7.2，可保存多套网络配置，查看节点是直连还是中继，以及每个节点的延迟、丢包率和收发流量。
+面向 Windows 和 macOS 的非官方 [EasyTier](https://github.com/EasyTier/EasyTier) 桌面客户端。可保存多套网络配置，查看节点是直连还是中继，以及每个节点的延迟、丢包率和收发流量。
 
 ## 下载
 
@@ -11,7 +11,7 @@
 | Windows x64 | Setup.exe | Portable.exe |
 | macOS 13+ · Apple Silicon | DMG | ZIP |
 
-桌面端版本的前三段与内置 EasyTier 一致，最后一段是桌面端修订号。例如 `2.7.2.1` 表示基于 EasyTier `2.7.2` 的第一个桌面端修订版。更换核心版本后，修订号从 1 重新开始。
+桌面端独立使用[语义化版本](https://semver.org/lang/zh-CN/)。在「设置与关于」中可查看桌面端和内置 EasyTier 的版本。从桌面端 `0.2.0` 起，发布说明会标明核心版本，随附的 `build-manifest.json` 还会记录上游提交和各安装包的 SHA-256 校验值。
 
 Windows 版未做发行者签名，macOS 版使用本地签名，未经 Apple 公证。
 

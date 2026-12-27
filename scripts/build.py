@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build a complete fixed-version bundle; does not install or alter host networking."""
+from desktop_version import VERSION
 import argparse,hashlib,json,os,pathlib,shutil,subprocess
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser();p.add_argument('target',choices=['linux-amd64','windows-amd64','darwin-arm64']);p.add_argument('--core-flavor',choices=['rpc-auth-v1','official-comparison'],default='rpc-auth-v1')
@@ -42,7 +43,7 @@ shutil.copy2(source/'manifest.json',bindir/'manifest.json')
 if not a.personal_key:shutil.copytree(ROOT/'packaging',out/'packaging',dirs_exist_ok=True)
 if (out/'licenses').exists():shutil.rmtree(out/'licenses')
 shutil.copytree(ROOT/'resources/licenses',out/'licenses')
-manifest={**lock,'target':a.target,'release_ready':False,'release_blockers':['Native RPC authentication acceptance incomplete on all target systems','Native install/TUN/reboot/rollback acceptance incomplete','Product package signing unavailable']}
+manifest={**lock,'product_version':VERSION,'target':a.target,'release_ready':False,'release_blockers':['Native RPC authentication acceptance incomplete on all target systems','Native install/TUN/reboot/rollback acceptance incomplete','Product package signing unavailable']}
 manifest['core_flavor']=a.core_flavor
 manifest['distributed_core']=json.loads((source/'manifest.json').read_text())
 manifest['easytier']=manifest['distributed_core']['easytier']

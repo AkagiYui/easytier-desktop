@@ -1,5 +1,5 @@
 """Create and mount-test a read-only drag-to-Applications disk image."""
-from desktop_version import CORE, DMG, REVISION
+from desktop_version import DMG, VERSION
 import plistlib
 import hashlib
 import os
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(dir=out.parent) as directory:
         raise SystemExit('Expected exactly one application in the macOS archive')
     run('codesign', '--verify', '--deep', '--strict', app)
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    if (info['CFBundleShortVersionString'], info['CFBundleVersion']) != (CORE, REVISION):
+    if (info['CFBundleShortVersionString'], info['CFBundleVersion']) != (VERSION, VERSION):
         raise SystemExit('Unexpected application version in macOS archive')
     (stage / 'Applications').symlink_to('/Applications')
     run('hdiutil', 'create', '-quiet', '-fs', 'HFS+', '-format', 'UDZO',

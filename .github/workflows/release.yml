@@ -17,7 +17,7 @@ on:
         type: boolean
         default: false
   push:
-    tags: ['v*.*.*.*']
+    tags: ['v*.*.*']
 
 permissions:
   contents: read
@@ -39,6 +39,7 @@ jobs:
     outputs:
       core: ${{ steps.identity.outputs.core }}
       tag: ${{ steps.identity.outputs.tag }}
+      manifest: ${{ steps.identity.outputs.manifest }}
       exe: ${{ steps.identity.outputs.exe }}
       setup: ${{ steps.identity.outputs.setup }}
       zip: ${{ steps.identity.outputs.zip }}
@@ -220,6 +221,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.scan.outputs.tag }}
           CORE_VERSION: ${{ needs.scan.outputs.core }}
+          BUILD_IDENTITY: ${{ needs.scan.outputs.manifest }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -228,12 +230,27 @@ jobs:
           setup=${{ needs.scan.outputs.setup }}
           dmg=${{ needs.scan.outputs.dmg }}
           for file in "$exe" "$mac" "$setup" "$dmg"; do test -s "$file"; done
+          files=("$exe" "$mac" "$setup" "$dmg")
+          manifest=build-manifest.json
+          sums=SHA256SUMS
           if [[ "${{ inputs.repackage }}" == true ]]; then
-            sha256sum "$setup" "$dmg" > SHA256SUMS-installers
-            gh release upload "$RELEASE_TAG" "$setup" "$dmg" SHA256SUMS-installers
+            files=("$setup" "$dmg")
+            manifest=build-manifest-installers.json
+            sums=SHA256SUMS-installers
+          fi
+          sha256sum "${files[@]}" > "$sums"
+          jq --arg commit "$GITHUB_SHA" --rawfile sums "$sums" '
+            .desktop_commit = $commit |
+            .artifacts = ($sums | split("\n") | map(select(length > 0) |
+              split("  ") | {name: .[1], sha256: .[0]}))
+          ' <<< "$BUILD_IDENTITY" > "$manifest"
+          sha256sum "$manifest" >> "$sums"
+          if [[ "${{ inputs.repackage }}" == true ]]; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" "$manifest" "$sums"
           else
-            sha256sum "$exe" "$mac" "$setup" "$dmg" > SHA256SUMS
-            gh release create "$RELEASE_TAG" "$exe" "$mac" "$setup" "$dmg" SHA256SUMS \
+            gh release create "$RELEASE_TAG" "${files[@]}" "$manifest" "$sums" \
               --target "$GITHUB_SHA" --title "$RELEASE_TAG" \
-              --notes "非官方测试版，内置 EasyTier v${CORE_VERSION}。支持同时连接多个网络，独立管理各网络，按网络查看图表和节点。macOS 关闭窗口后只保留菜单栏图标，网络继续运行。Windows 提供自绘窗口按钮。图表平滑更新，悬停时在指针旁显示采样时间和读数。界面与 Helper 请配套升级。支持响应式布局和 TOML 导出。导出文件包含明文密钥，请妥善保存。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
+              --notes "桌面端 ${RELEASE_TAG}，内置 [EasyTier v${CORE_VERSION}](https://github.com/EasyTier/EasyTier/releases/tag/v${CORE_VERSION})。上游提交和文件校验值见 build-manifest.json。
+
+          非官方测试版。支持同时连接多个网络，独立管理各网络，按网络查看图表和节点。macOS 关闭窗口后只保留菜单栏图标，网络继续运行。Windows 提供自绘窗口按钮。图表平滑更新，悬停时在指针旁显示采样时间和读数。界面与 Helper 请配套升级。支持响应式布局和 TOML 导出。导出文件包含明文密钥，请妥善保存。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
           fi

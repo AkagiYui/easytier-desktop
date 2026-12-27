@@ -5,14 +5,17 @@ import (
 	"os"
 	"regexp"
 	"testing"
+
+	"easytier.desktop/internal/protocol"
 )
 
 func TestVersionPins(t *testing.T) {
+	stable := regexp.MustCompile(`^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$`)
+	if !stable.MatchString(Desktop) || !stable.MatchString(Core) {
+		t.Fatalf("expected stable versions, got desktop %q and core %q", Desktop, Core)
+	}
 	file := "../../build/lock.json"
 	if Portable {
-		if !regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.[1-9][0-9]*$`).MatchString(Desktop) {
-			t.Fatal("expected upstream version and positive desktop revision", Desktop)
-		}
 		file = "../../patches/upstream-rpc/v" + Core + "/provenance.json"
 	}
 	b, err := os.ReadFile(file)
@@ -20,14 +23,20 @@ func TestVersionPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pin struct {
+		Helper struct {
+			Major int `json:"major"`
+			Minor int `json:"minor"`
+		} `json:"helper_protocol"`
 		Version string `json:"version"`
 		Core    string `json:"easytier_version"`
-		Desktop string `json:"product_version"`
 	}
 	if err = json.Unmarshal(b, &pin); err != nil {
 		t.Fatal(err)
 	}
-	if Portable && pin.Version != Core || !Portable && (pin.Core != Core || pin.Desktop != Desktop) {
-		t.Fatalf("%s does not match desktop %s / core %s", file, Desktop, Core)
+	if !Portable && (pin.Helper.Major != protocol.Major || pin.Helper.Minor != protocol.Minor) {
+		t.Fatalf("%s does not match helper protocol %d.%d", file, protocol.Major, protocol.Minor)
+	}
+	if Portable && pin.Version != Core || !Portable && pin.Core != Core {
+		t.Fatalf("%s does not match core %s", file, Core)
 	}
 }
