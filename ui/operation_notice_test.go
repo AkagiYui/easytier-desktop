@@ -40,6 +40,24 @@ func TestAboutDistinguishesHarnessFromInstalledService(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsExportOnlyInSettings(t *testing.T) {
+	for _, portable := range []bool{false, true} {
+		a := &App{portable: portable, connected: true, page: "logs", theme: appearanceTheme("light", false)}
+		a.snapshot.Logs = []LogEntry{{Message: "连接成功"}, {Message: "重新采样"}}
+		a.snapshot.LogPersistenceError = "disk full"
+		a.logFilter = "采样"
+		tt := ui.NewTester(a.view, 900, 1200)
+		if _, ok := tt.Find("导出安全诊断"); ok || !tt.HasText("「设置与关于」") || !tt.HasText("重新采样") || tt.HasText("连接成功") {
+			t.Fatal("unexpected log actions, guidance or filter results", tt.Texts())
+		}
+		a.page = "settings"
+		tt.Frame()
+		if _, ok := tt.Find("导出安全诊断"); !ok {
+			t.Fatal("missing diagnostics export in settings")
+		}
+	}
+}
+
 func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 	a := &App{portable: true, connected: true, page: "settings", theme: appearanceTheme("light", false)}
 	tt := ui.NewTester(a.view, 1180, 820)

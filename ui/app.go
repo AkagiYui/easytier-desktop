@@ -781,17 +781,14 @@ func (a *App) networks(c *ui.Context) {
 // logs shows only the service's bounded redacted event stream.
 func (a *App) logs(c *ui.Context) {
 	card(c, func() {
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			ui.Column(c).Grow(1).Gap(4).Children(func() { section(c, "运行日志", "事件在 Helper 内脱敏并限制容量。") })
-			if action(c, "export-logs", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
-				a.exportDiagnostics()
-			}
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			section(c, "运行日志", "事件在 Helper 内脱敏并限制容量。")
 		})
 		if a.snapshot.LogsTruncated {
 			a.banner(c, "仅展示最近的日志", "为限制响应大小，较早的事件没有包含在当前视图中。", kit.ColorWarning)
 		}
 		if a.snapshot.LogPersistenceError != "" {
-			a.banner(c, "日志持久化异常", "当前日志可能仅保存在内存中，请导出诊断并检查磁盘空间与目录权限。", kit.ColorWarning)
+			a.banner(c, "日志持久化异常", "当前日志可能仅保存在内存中。请在「设置与关于」中导出安全诊断，并检查磁盘空间与目录权限。", kit.ColorWarning)
 		}
 		form.SearchField(c.Key("log-filter"), &a.logFilter, form.SearchFieldOptions{FullWidth: true, Placeholder: "筛选日志内容"})
 		if len(a.snapshot.Logs) == 0 {
