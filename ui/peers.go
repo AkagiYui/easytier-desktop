@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -315,8 +316,20 @@ func (a networkView) peerPanel(c *ui.Context) {
 	})
 }
 
+// EasyTier appends a Git revision and sometimes a date or patch metadata.
+// Keep prerelease names and unrecognized formats intact.
+var peerBuildVersion = regexp.MustCompile(`^(v?[0-9]+\.[0-9]+\.[0-9]+)(?:-[[:xdigit:]]{7,40}(?:-[0-9]{8})?~?)?(?:\+.+)?$`)
+
+func peerVersionLabel(version string) string {
+	if match := peerBuildVersion.FindStringSubmatch(version); match != nil {
+		return match[1]
+	}
+	return placeholder(version)
+}
+
 func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 	t := c.Theme()
+	version := peerVersionLabel(p.Version)
 	route := routeLabel(p.Route)
 	routeColor := t.Accent
 	if route == "中继" {
@@ -339,7 +352,11 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 	}
 	ui.Column(c.Key("peer-"+p.networkID+"-"+p.ID)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(10, 16).Gap(5).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			pair := func(width float32, top, bottom string, color ui.Color) {
+			pair := func(width float32, top, bottom string, color ui.Color, tip ...string) {
+				bottomTip := bottom
+				if len(tip) > 0 {
+					bottomTip = tip[0]
+				}
 				col := ui.Column(c).Gap(4)
 				if width == 0 {
 					col.Grow(1).MinWidth(0)
@@ -348,7 +365,7 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 				}
 				col.Children(func() {
 					ui.Text(c, top).FontSize(13).Bold().TextColor(color).MaxLines(1).Ellipsis("…").Tooltip(top)
-					ui.Text(c, bottom).FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…").Tooltip(bottom)
+					ui.Text(c, bottom).FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…").Tooltip(bottomTip)
 				})
 			}
 			identity := placeholder(p.ID)
@@ -372,7 +389,7 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 				pair(100, "↓ "+rx, "↑ "+tx, t.Text)
 			}
 			if wide {
-				pair(138, placeholder(p.NAT), placeholder(p.Version), t.Text)
+				pair(138, placeholder(p.NAT), version, t.Text, p.Version)
 			}
 		})
 		if stacked(c) {
@@ -383,7 +400,7 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 			})
 		}
 		if !wide {
-			ui.Text(c, "NAT  "+placeholder(p.NAT)+"    ·    版本  "+placeholder(p.Version)).FontSize(11).MaxLines(1).Ellipsis("…").TextColor(t.TextMuted)
+			ui.Text(c, "NAT  "+placeholder(p.NAT)+"    ·    版本  "+version).FontSize(11).MaxLines(1).Ellipsis("…").TextColor(t.TextMuted).Tooltip(p.Version)
 		}
 	})
 }

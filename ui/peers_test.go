@@ -220,3 +220,56 @@ func TestPeerMetadataPrivacyAndRouting(t *testing.T) {
 		t.Fatal("stale network details")
 	}
 }
+
+func TestPeerVersionLabel(t *testing.T) {
+	for raw, want := range map[string]string{
+		"2.7.1-fb7f4dad-20261222":    "2.7.1",
+		"2.7.2-2d5d1c9e+rpc-auth-v1": "2.7.2",
+		"2.7.0-8b7f1f01":             "2.7.0",
+		"2.7.2+build.4":              "2.7.2",
+		"2.7.2":                      "2.7.2",
+		"2.8.0-rc.1":                 "2.8.0-rc.1",
+		"custom-dev":                 "custom-dev",
+		"":                           "—",
+	} {
+		if got := peerVersionLabel(raw); got != want {
+			t.Errorf("%q displayed as %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestPeerVersionViews(t *testing.T) {
+	for _, width := range []int{minWindowWidth, 930, 1180} {
+		a := peerExample()
+		a.windowsCaption = true
+		a.tray = new(mygo.Tray)
+		a.page = "nodes"
+		peers := a.snapshot.Networks["test"].Peers
+		peers[0].Version = "2.7.2-2d5d1c9e+rpc-auth-v1"
+		peers[1].Version = "2.7.1-fb7f4dad-20261222"
+		tt := ui.NewTester(a.view, width, 720)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tt.Frame()
+		label := "2.7.2"
+		if width < 1180 {
+			label = "NAT  " + peers[0].NAT + "    ·    版本  " + label
+		}
+		r, ok := tt.Find(label)
+		if !ok || !tt.HasText("2.7.1") || tt.HasText("rpc-auth") || tt.HasText("fb7f4dad") {
+			t.Fatalf("%d: inconsistent peer version labels", width)
+		}
+		savePreview(t, tt, fmt.Sprintf("versions-%d", width))
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.Advance(time.Second)
+		savePreview(t, tt, fmt.Sprintf("versions-hover-%d", width))
+		if !tt.HasText(peers[0].Version) {
+			t.Errorf("%d: missing complete version on hover", width)
+		}
+		tt.Move(0, 0)
+		a.peerFilter = "rpc-auth-v1"
+		tt.Frame()
+		if !tt.HasText(peers[0].Hostname) || tt.HasText(peers[1].Hostname) {
+			t.Errorf("%d: cannot filter by original build metadata", width)
+		}
+	}
+}
