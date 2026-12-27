@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - name: Check public tree
         run: |
-          if git ls-files | grep -Ei '(^|/)(docs|artifacts|\.test-state|\.env|evidence)(/|$)|\.(md|log|pdf|key|pem|exe|zip|dll|conf)$'; then
+          if git ls-files -- . ':(top,exclude,literal)README.md' | grep -Ei '(^|/)(docs|artifacts|\.test-state|\.env|evidence)(/|$)|\.(md|log|pdf|key|pem|exe|zip|dll|conf)$'; then
             echo "Unexpected files in public source tree"
             exit 1
           fi

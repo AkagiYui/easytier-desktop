@@ -56,3 +56,10 @@ requests.json
 *.html
 /scripts/package-delivery.py
 !.gitleaks.toml
+
+# Public project overview and simulated UI previews only
+!/README.md
+!/.github/screenshots/overview-light.png
+!/.github/screenshots/overview-dark.png
+!/.github/screenshots/editor-light.png
+!/.github/screenshots/editor-dark.png
