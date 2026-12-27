@@ -1,0 +1,195 @@
+package desktop
+
+import (
+	"fmt"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestMetricHistory(t *testing.T) {
+	var h metricHistory
+	s := peerExample().snapshot
+	s.Peers = []Peer{{Loss: "0.0%", LatencyKnown: true, Route: "p2p"}, {Latency: 20, Loss: "2.0%", Route: "p2p"}, {Route: "relay(2)", Loss: "0.0%"}}
+	s.PeersTotal = 3
+	s.Node.InstanceID = "A"
+	start := time.Now()
+	add := func(d time.Duration) metricSample {
+		s.SampledAt = start.Add(d).Format(time.RFC3339Nano)
+		h.record(s)
+		return h.samples[len(h.samples)-1]
+	}
+	first := add(0)
+	if !math.IsNaN(first.receive) || first.latency != 10 || first.loss != 1 || first.online != 3 || first.direct != 2 {
+		t.Fatal(first)
+	}
+	add(0)
+	add(-time.Second)
+	if len(h.samples) != 1 {
+		t.Fatal("duplicate/out-of-order sample accepted")
+	}
+	s.Traffic.RX += 5000
+	s.Traffic.TX += 2500
+	m := add(2500 * time.Millisecond)
+	if m.receive != 2000 || m.send != 1000 {
+		t.Fatal(m)
+	}
+	s.Traffic.RX = 1
+	s.Peers = nil
+	s.PeersTotal = 0
+	m = add(12500 * time.Millisecond)
+	if !math.IsNaN(m.receive) || m.send != 0 || !math.IsNaN(m.latency) || !math.IsNaN(m.loss) {
+		t.Fatal(m)
+	}
+	s.SampledAt = ""
+	h.record(s)
+	m = add(15 * time.Second)
+	if !math.IsNaN(m.send) || !math.IsNaN(h.samples[len(h.samples)-2].online) {
+		t.Fatal("interpolated missing data")
+	}
+	s.Node.InstanceID = "B"
+	m = add(16 * time.Second)
+	if len(h.samples) != 1 || !math.IsNaN(m.receive) {
+		t.Fatal("mixed instances")
+	}
+	for i := 17; i <= 1200; i++ {
+		add(time.Duration(i) * time.Second)
+	}
+	if len(h.samples) > 512 || len(h.recent(time.Minute)) != 61 {
+		t.Fatal("retention")
+	}
+	s.ActiveProfileID = "new"
+	add(1201 * time.Second)
+	if len(h.samples) != 1 {
+		t.Fatal("mixed profiles")
+	}
+	s.ObservedState = "Stopped"
+	h.record(s)
+	if len(h.samples) != 0 {
+		t.Fatal("stale samples")
+	}
+}
+
+// Exercise the actual native charts using deterministic synthetic measurements.
+func statsExample() *App {
+	a := peerExample()
+	s := &a.snapshot
+	s.Node.InstanceID = "demo"
+	s.Traffic.RX, s.Traffic.TX = 0, 0
+	peers := s.Peers
+	for i := 0; i <= 150; i++ {
+		x := float64(i)
+		s.SampledAt = a.lastContact.Add(time.Duration(i-150) * 2 * time.Second).Format(time.RFC3339Nano)
+		s.Traffic.RX += uint64((4.1 + 1.3*math.Sin(x/9) + .5*math.Cos(x/2) + 2*math.Cos(x/17)) * 1024 * 1024)
+		s.Traffic.TX += uint64((1.3 + .8*math.Cos(x/7) + .36*math.Sin(x)) * 1024 * 1024)
+		n := 6
+		if i < 34 || i > 80 && i < 95 {
+			n = 4
+		} else if i < 56 || i > 123 && i < 139 {
+			n = 5
+		}
+		s.Peers, s.PeersTotal = peers[:n], n
+		for j := range s.Peers {
+			s.Peers[j].Latency = 7 + float64(j)*2 + 4*math.Sin(x/11) + 2*math.Cos(x/3) + 25*math.Exp(-math.Pow((x-86)/6, 2))
+			s.Peers[j].Loss = fmt.Sprintf("%.1f%%", math.Max(0, math.Sin(x/7)-.65)*2+2.5*math.Exp(-math.Pow((x-86)/4, 2)))
+		}
+		a.stats.history.record(*s)
+	}
+	return a
+}
+
+func TestStatisticsViews(t *testing.T) {
+	for _, tc := range []struct {
+		width, height int
+		mode          string
+	}{{1180, 820, "light"}, {520, 460, "dark"}, {900, 600, "light"}, {1180, 820, "dark"}} {
+		a := statsExample()
+		a.theme = appearanceTheme(tc.mode, false)
+		tt := ui.NewTester(a.view, tc.width, tc.height)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tt.Frame()
+		save := func() {
+			if dir := os.Getenv("ET_PREVIEW_DIR"); dir != "" {
+				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", a.page, tc.width, tc.mode)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = png.Encode(f, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+				f.Close()
+			}
+		}
+		save()
+		if err := tt.Click("统计图表"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		save()
+		for _, label := range []string{"收发速率", "在线节点", "节点延迟", "节点丢包率", "直连", "平均"} {
+			if !tt.HasText(label) {
+				t.Fatal(tc.width, label, tt.Texts())
+			}
+		}
+		if tc.width == 1180 {
+			tt.Move(452, 260)
+			tt.Frame()
+			if !tt.HasText("接收:") || !tt.HasText("发送:") {
+				t.Fatal("hover lacks paired readings", tt.Texts())
+			}
+			tt.Move(220, 55)
+			tt.Frame()
+			if tt.HasText("接收:") {
+				t.Fatal("hover did not clear")
+			}
+		}
+		if err := tt.Click("1 分钟"); err != nil || a.stats.window != time.Minute {
+			t.Fatal("window", err)
+		}
+		if err := tt.Click("15 分钟"); err != nil || a.stats.window != 15*time.Minute {
+			t.Fatal("window", err)
+		}
+		a.connected = false
+		tt.Frame()
+		if tt.HasText("1 分钟") || !tt.HasText("尚未连接网络") {
+			t.Fatal("stale chart")
+		}
+	}
+}
+
+func TestPartialAndIdleMetrics(t *testing.T) {
+	s := peerExample().snapshot
+	s.PeersTruncated = true
+	s.PeersTotal = 317
+	m := summarize(s, time.Now())
+	if !m.partial || !math.IsNaN(m.direct) || m.online != 317 {
+		t.Fatal("partial snapshot", m)
+	}
+	s.Peers = nil
+	s.PeersTruncated = false
+	s.PeersTotal = 0
+	a := peerExample()
+	a.page = "stats"
+	a.snapshot = s
+	a.stats.history.record(s)
+	tt := ui.NewTester(a.view, 1180, 820)
+	if !tt.HasText("等待下一次采样") || !tt.HasText("暂无可用的节点数据") {
+		t.Fatal(tt.Texts())
+	}
+	s.SampledAt = a.lastContact.Add(2 * time.Second).Format(time.RFC3339Nano)
+	a.stats.history.record(s)
+	tt.Frame()
+	if !tt.HasText("0 B/s") || tt.HasText("图表数据暂不可用") {
+		t.Fatal(tt.Texts())
+	}
+	for v, want := range map[float64]string{0: "0 B/s", 1024: "1 KB/s", 1.5 * 1024 * 1024: "1.5 MB/s", math.NaN(): "—"} {
+		if rateLabel(v) != want {
+			t.Fatalf("rate %f = %s", v, rateLabel(v))
+		}
+	}
+}

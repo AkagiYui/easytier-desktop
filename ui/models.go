@@ -30,9 +30,10 @@ type Snapshot struct {
 	ActiveProfileID         string `json:"active_profile_id"`
 	OperationID             string `json:"operation_id"`
 	Node                    struct {
-		Hostname string `json:"hostname"`
-		IPv4     string `json:"ipv4"`
-		PeerID   string `json:"peer_id"`
+		InstanceID string `json:"instance_id"`
+		Hostname   string `json:"hostname"`
+		IPv4       string `json:"ipv4"`
+		PeerID     string `json:"peer_id"`
 	} `json:"node"`
 	Peers   []Peer `json:"peers"`
 	Traffic struct {

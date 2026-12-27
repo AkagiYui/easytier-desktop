@@ -34,7 +34,7 @@ cache = root/'.test-state'
 source = cache/'portable-bin'
 out = root/'artifacts'/'portable'
 out.mkdir(parents=True,exist_ok=True)
-exe = out/'EasyTier-Desktop-0.1.0-Windows-x64-Portable-R14.exe'
+exe = out/'EasyTier-Desktop-0.1.0-Windows-x64-Portable-R15.exe'
 lock = json.loads((root/'build/lock.json').read_text())
 pinned = next(t['files'] for t in lock['targets'] if t['target']=='windows-amd64')
 manifest = source/'manifest.json'
