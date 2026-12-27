@@ -92,7 +92,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R20"
+		title += " · 便携版 R21"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -525,7 +525,9 @@ func (a *App) view(c *ui.Context) {
 					title = p.Name + " · " + title
 					if a.portable {
 						body = strings.ReplaceAll(body, "系统服务", "临时网络进程")
-						body = strings.ReplaceAll(body, "关闭窗口不会取消已提交的操作。", "测试期间请保持窗口打开。")
+						if !macPortable {
+							body = strings.ReplaceAll(body, "关闭窗口不会取消已提交的操作。", "请等待操作完成后再退出应用。")
+						}
 					}
 					color := kit.ColorSuccess
 					if op.Status == "Failed" || op.Status == "Interrupted" {
@@ -601,13 +603,15 @@ func (a *App) sidebar(c *ui.Context) {
 			hint := "关闭窗口后，网络继续运行"
 			if a.portable {
 				hint = "退出后断网，保留配置"
-				if a.tray != nil {
+				if macPortable {
+					hint = "关窗保持连接，退出则断网"
+				} else if a.tray != nil {
 					hint = "收起保持连接，退出则断网"
 				}
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R20").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R21").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
@@ -812,11 +816,11 @@ func (a *App) logs(c *ui.Context) {
 func (a *App) settings(c *ui.Context) {
 	if a.portable {
 		card(c, func() {
-			section(c, portablePlatform()+" 便携版", "无需安装系统服务。临时网络进程随窗口退出。")
+			section(c, portablePlatform()+" 便携版", "无需安装系统服务。退出应用时停止网络进程。")
 			if a.tray != nil {
 				hint := "点「收起到托盘」保持后台连接。左键单击托盘图标恢复窗口，右键可断开或退出。"
 				if macPortable {
-					hint = "点「收起到菜单栏」保持后台连接。点击菜单栏图标可恢复窗口、查看节点或退出。"
+					hint = "关闭窗口后，网络保持连接，应用仅显示在菜单栏。点击菜单栏图标可重新打开窗口、查看节点或退出。"
 				}
 				ui.Text(c, hint).FontSize(12)
 			}
@@ -830,7 +834,7 @@ func (a *App) settings(c *ui.Context) {
 				status = "双向认证自检通过"
 			}
 			a.detail(c, "管理接口", status)
-			ui.Text(c, "关闭窗口或退出应用时需要确认。确认退出会断开网络，保留已保存的配置。").FontSize(12)
+			ui.Text(c, "确认退出应用后，所有网络都会断开，已保存的配置会保留。").FontSize(12)
 			ui.Text(c, "此版本不会自动添加防火墙放行规则。").FontSize(12)
 			if action(c, "export-settings", "导出安全诊断", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
 				a.exportDiagnostics()

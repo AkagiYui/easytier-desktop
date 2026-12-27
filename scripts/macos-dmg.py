@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R20.dmg'
+out = root / 'artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R21.dmg'
 src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else out.with_suffix('.zip')
 out.parent.mkdir(parents=True, exist_ok=True)
 name = 'EasyTier Desktop'

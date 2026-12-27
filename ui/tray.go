@@ -64,6 +64,9 @@ func (a *App) updateTray() {
 }
 
 func (a *App) showWindow() {
+	if macPortable && mygo.App.ActivationPolicy() == mygo.ActivationPolicyAccessory {
+		mygo.App.Dock.Show()
+	}
 	if a.win.IsMinimized() {
 		a.win.Restore()
 	}
@@ -102,6 +105,13 @@ func (a *App) trayMenu() *mygo.Menu {
 func (a *App) installTray() {
 	off := mygo.App.OnSecondInstance(func([]string, string) { a.showWindow() })
 	a.win.OnClosed(off)
+	if macPortable {
+		a.win.OnClosed(mygo.App.OnActivate(func(visible bool) {
+			if !visible {
+				a.showWindow()
+			}
+		}))
+	}
 	data, err := portableIcon()
 	if err == nil {
 		_ = a.win.SetIcon(data)
@@ -110,16 +120,14 @@ func (a *App) installTray() {
 	}
 	if err != nil {
 		a.problem = "无法创建状态图标。请使用窗口最小化按钮保持后台连接。"
+		if macPortable {
+			a.problem = "无法创建菜单栏图标。关闭窗口后，可从 Dock 重新打开。"
+		}
 		return
 	}
 	t := a.tray
 	if macPortable {
 		t.SetMenu(a.trayMenu())
-		a.win.OnClosed(mygo.App.OnActivate(func(visible bool) {
-			if !visible {
-				a.showWindow()
-			}
-		}))
 	} else {
 		t.OnClick(a.showWindow)
 		t.OnRightClick(func() { t.SetMenu(a.trayMenu()) })

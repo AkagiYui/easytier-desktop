@@ -8,12 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// All portable quit paths (including Alt+F4 and the tray) close this window.
-// Veto the first close synchronously. Only the explicit action may retry it.
+// macOS distinguishes closing a window from quitting the application.
+// Intercept quit before MyGo starts closing windows so Cmd+Q still confirms.
 func (a *App) installExitConfirmation() {
 	off := mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if e.SessionEnding {
 			a.exitApproved = true
+		} else if macPortable && !a.exitApproved {
+			e.PreventDefault()
+			a.requestExit()
 		}
 	})
 	a.win.OnClosed(off)
@@ -22,15 +25,29 @@ func (a *App) installExitConfirmation() {
 			return
 		}
 		e.PreventDefault()
-		a.confirmDiscard = false
-		a.confirmExport = false
-		a.confirmExit = true
-		a.revealSecret = false
-		if !a.win.IsVisible() || a.win.IsMinimized() {
-			a.showWindow()
+		if macPortable {
+			a.confirmExit = false
+			a.revealSecret = false
+			a.win.Hide()
+			// Keep a Dock entry if the status item could not be created.
+			if a.tray != nil {
+				mygo.App.Dock.Hide()
+			}
+			return
 		}
-		a.win.Invalidate()
+		a.requestExit()
 	})
+}
+
+func (a *App) requestExit() {
+	a.confirmDiscard = false
+	a.confirmExport = false
+	a.confirmExit = true
+	a.revealSecret = false
+	if !a.win.IsVisible() || a.win.IsMinimized() {
+		a.showWindow()
+	}
+	a.win.Invalidate()
 }
 
 func (a *App) acceptExit() {
@@ -50,8 +67,12 @@ func (a *App) confirmations(c *ui.Context) {
 		})
 		message := "退出会停止后台网络进程，已保存的配置会保留。"
 		if a.connected && len(a.visibleNetworks()) > 0 {
-			message = "退出会断开所有网络。要保持连接，请取消并选择「" + trayAction() + "」。"
-			if a.tray == nil {
+			switch {
+			case macPortable:
+				message = "退出会断开所有网络。要保持连接，请取消并关闭窗口。"
+			case a.tray != nil:
+				message = "退出会断开所有网络。要保持连接，请取消并选择「" + trayLabel + "」。"
+			default:
 				message = "退出会断开所有网络。要保持连接，请取消并最小化窗口。"
 			}
 		}

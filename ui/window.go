@@ -45,27 +45,24 @@ func (a *App) topbar(c *ui.Context) {
 		if kit.Button(c.Key("refresh"), kit.ButtonOptions{Label: "重新检查", Icon: lucide.RefreshCw(), IconOnly: stacked(c), Variant: kit.ButtonOutline, Disabled: a.busy}).AlignSelf(ui.Center).Clicked() {
 			go a.refresh()
 		}
-		maximized := windows && a.win != nil && a.win.IsMaximized()
-		if command := captionButtons(c, windows, maximized, a.tray != nil); command != "" && a.win != nil {
+		if !windows {
+			return
+		}
+		maximized := a.win != nil && a.win.IsMaximized()
+		if command := captionButtons(c, maximized, a.tray != nil); command != "" && a.win != nil {
 			a.win.Update(func() { a.performCaptionAction(command) })
 		}
 	})
 }
 
-func captionButtons(c *ui.Context, windows, maximized, tray bool) captionAction {
-	if !windows && !tray {
-		return ""
-	}
+func captionButtons(c *ui.Context, maximized, tray bool) captionAction {
 	var command captionAction
-	width, height := float32(46), float32(40)
-	if windows {
-		height = captionHeight
-	}
+	width := float32(46)
 	if stacked(c) {
 		width = 39
 	}
 	button := func(key captionAction, label string, icon *ui.SVG) {
-		b := ui.ButtonBase(c.Key(key)).Size(width, height).Label(label).Tooltip(label).FocusRing(true)
+		b := ui.ButtonBase(c.Key(key)).Size(width, captionHeight).Label(label).Tooltip(label).FocusRing(true)
 		if key == zoomButton {
 			b.MaximizeButton()
 		}
@@ -92,17 +89,15 @@ func captionButtons(c *ui.Context, windows, maximized, tray bool) captionAction 
 	}
 	ui.Row(c).Shrink(0).Children(func() {
 		if tray {
-			button(trayButton, trayAction(), lucide.ArrowDownToLine())
+			button(trayButton, trayLabel, lucide.ArrowDownToLine())
 		}
-		if windows {
-			button(minimizeButton, "最小化", lucide.Minus())
-			if maximized {
-				button(zoomButton, "还原", lucide.Copy())
-			} else {
-				button(zoomButton, "最大化", lucide.Square())
-			}
-			button(closeButton, "关闭", lucide.X())
+		button(minimizeButton, "最小化", lucide.Minus())
+		if maximized {
+			button(zoomButton, "还原", lucide.Copy())
+		} else {
+			button(zoomButton, "最大化", lucide.Square())
 		}
+		button(closeButton, "关闭", lucide.X())
 	})
 	return command
 }

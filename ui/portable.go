@@ -11,12 +11,7 @@ func portablePlatform() string {
 	return "Windows x64"
 }
 
-func trayAction() string {
-	if macPortable {
-		return "收起到菜单栏"
-	}
-	return "收起到托盘"
-}
+const trayLabel = "收起到托盘"
 
 func portableStorage() (path, detail string) {
 	if macPortable {

@@ -35,8 +35,13 @@ func TestPortableTrayIcon(t *testing.T) {
 func TestPortableTrayState(t *testing.T) {
 	a := peerExample()
 	a.tray = new(mygo.Tray)
+	a.windowsCaption = !macPortable
 	tt := ui.NewTester(a.view, 900, 600)
-	if !tt.HasText(trayAction()) || !tt.HasText("收起保持连接，退出则断网") {
+	if macPortable {
+		if tt.HasText(trayLabel) || tt.HasText("收起到菜单栏") || !tt.HasText("关窗保持连接，退出则断网") {
+			t.Fatal(tt.Texts())
+		}
+	} else if !tt.HasText(trayLabel) || !tt.HasText("收起保持连接，退出则断网") {
 		t.Fatal(tt.Texts())
 	}
 	if !strings.Contains(a.trayStatus(), "在线对端 6") {

@@ -41,7 +41,11 @@ func TestAboutDistinguishesHarnessFromInstalledService(t *testing.T) {
 func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 	a := &App{portable: true, connected: true, page: "settings", theme: appearanceTheme("light", false)}
 	tt := ui.NewTester(a.view, 1180, 820)
-	if !tt.HasText(portablePlatform()+" 便携版") || !tt.HasText("退出后断网，保留配置") || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
+	hint := "退出后断网，保留配置"
+	if macPortable {
+		hint = "关窗保持连接，退出则断网"
+	}
+	if !tt.HasText(portablePlatform()+" 便携版") || !tt.HasText(hint) || tt.HasText("开机自动连接") || tt.HasText("独立 Helper 系统服务") {
 		t.Fatal("portable settings describe an installed service or omit the session lifetime")
 	}
 	a.page = "overview"

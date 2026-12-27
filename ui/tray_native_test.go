@@ -69,7 +69,15 @@ func TestMain(m *testing.M) {
 				menu := a.trayMenu()
 				a.tray.SetMenu(menu)
 				b := a.tray.Bounds()
-				a.performCaptionAction(trayButton)
+				if macPortable {
+					a.win.Close()
+					if a.confirmExit || a.tray == nil || mygo.App.ActivationPolicy() != mygo.ActivationPolicyAccessory {
+						panic("close should leave only the menu bar item")
+					}
+					fmt.Println("PASS close without quit, Dock hidden")
+				} else {
+					a.performCaptionAction(trayButton)
+				}
 				if b.Width == 0 || b.Height == 0 {
 					if (interactive && !a.win.IsVisible()) || a.problem == "" {
 						panic("unreachable window")
@@ -87,6 +95,9 @@ func TestMain(m *testing.M) {
 						item.Click(item, nil)
 					}
 				}
+				if macPortable && mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
+					panic("Dock not restored")
+				}
 				if a.page != "nodes" || (interactive && !a.win.IsVisible()) || a.ctx.Err() != nil {
 					panic("restore failed")
 				}
@@ -96,12 +107,28 @@ func TestMain(m *testing.M) {
 				p.DHCP = true
 				a.edit(p)
 				a.draft.Hostname = "test-device"
-				a.performCaptionAction(closeButton)
-				if !a.confirmExit || a.ctx.Err() != nil || a.exitApproved || !a.dirty() {
-					panic("close did not pause")
+				if macPortable {
+					a.win.Close()
+					if a.confirmExit || a.win.IsVisible() || !a.dirty() || a.ctx.Err() != nil {
+						panic("close did not retain draft in background")
+					}
+					for _, item := range menu.Items() {
+						if item.Label == "显示主窗口" {
+							item.Click(item, nil)
+						}
+					}
+					if !a.win.IsVisible() || !a.dirty() || mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular {
+						panic("menu bar did not restore draft and Dock")
+					}
+					fmt.Println("PASS menu bar restore, Dock and draft retained")
+				} else {
+					a.performCaptionAction(closeButton)
+					if !a.confirmExit || a.ctx.Err() != nil || a.exitApproved || !a.dirty() {
+						panic("close did not pause")
+					}
+					a.confirmExit = false
+					fmt.Println("PASS window close pending confirmation, draft retained")
 				}
-				a.confirmExit = false
-				fmt.Println("PASS window close pending confirmation, draft retained")
 				a.saveProfile(true)
 				time.AfterFunc(time.Second, func() {
 					a.win.Update(func() {
@@ -109,10 +136,17 @@ func TestMain(m *testing.M) {
 							panic("save and reconnect failed: " + a.problem)
 						}
 						fmt.Println("PASS save then restart with returned revision")
-						a.win.Hide()
+						if macPortable {
+							a.win.Close()
+						} else {
+							a.win.Hide()
+						}
 						items := menu.Items()
 						items[len(items)-1].Click(nil, nil)
 						a.win.Update(func() {
+							if macPortable && (!a.win.IsVisible() || mygo.App.ActivationPolicy() != mygo.ActivationPolicyRegular) {
+								panic("background quit must show the confirmation window and Dock")
+							}
 							if !a.confirmExit || a.ctx.Err() != nil || a.exitApproved {
 								panic("tray quit bypassed confirmation")
 							}
