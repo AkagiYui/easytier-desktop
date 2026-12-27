@@ -14,10 +14,10 @@ SetCompressor /SOLID lzma
 CRCCheck force
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.0.21"
+VIProductVersion "0.1.0.22"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} Setup"
-VIAddVersionKey "FileVersion" "0.1.0.21"
+VIAddVersionKey "FileVersion" "0.1.0.22"
 VIAddVersionKey "LegalCopyright" "EasyTier Desktop contributors"
 
 !define MUI_ICON "${APP_ICON}"
@@ -56,7 +56,7 @@ Section "${APP}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.0 R21"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.0 R22"
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

@@ -18,7 +18,7 @@ upstream = root/'patches/upstream-rpc/v2.7.2'
 meta = json.loads((upstream/'provenance.json').read_text())
 out = root/'artifacts/macos'
 out.mkdir(parents=True,exist_ok=True)
-archive = out/'EasyTier-Desktop-0.1.0-macOS-arm64-R21.zip'
+archive = out/'EasyTier-Desktop-0.1.0-macOS-arm64-R22.zip'
 if platform.system() != 'Darwin' or platform.machine() != 'arm64':
     raise SystemExit('Requires an Apple Silicon Mac')
 os.chdir(root)
@@ -104,7 +104,7 @@ func main(){
     (contents/'Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='EasyTier Desktop',CFBundleDisplayName='EasyTier Desktop',
         CFBundleExecutable=gui.name,CFBundleIdentifier='com.easytier.desktop.portable',
-        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion='21',
+        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion='22',
         CFBundleShortVersionString='0.1.0',CFBundleInfoDictionaryVersion='6.0',
         CFBundleDevelopmentRegion='zh_CN',LSMinimumSystemVersion='13.0',
         LSApplicationCategoryType='public.app-category.utilities',NSHighResolutionCapable=True,

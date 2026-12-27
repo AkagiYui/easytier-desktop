@@ -253,9 +253,8 @@ func (p plotSpec) panel(c *ui.Context, end time.Time, x *chart.Domain) {
 		if _, h := c.Size(); h < 680 {
 			height = 76
 		}
-		// The chart toolkit adds an in-flow readout on hover and keyboard selection.
-		// Keep the same fixed slot for the axes and readout even when nothing is selected.
-		slot := theme.Scale(c, height+86)
+		// Only the axes and plot participate in layout. Inspection is an overlay.
+		slot := theme.Scale(c, height+52)
 		y := p.domain()
 		if y == nil || len(p.series[0].Points) < 2 {
 			hint := "暂无可用的节点数据"
@@ -271,19 +270,6 @@ func (p plotSpec) panel(c *ui.Context, end time.Time, x *chart.Domain) {
 		if p.curve != native.CurveStep {
 			y.Max = float64(area.Animate("scale", float32(y.Max), chartDuration))
 		}
-		state := ui.Local(area, "inspect", func() chart.State { return chart.State{Selected: -1} })
-		area.Children(func() {
-			plot, err := chart.Composed(c, chart.CartesianOptions{
-				Options: chart.Options{Label: p.title, Height: height, State: state},
-				Series:  p.series, Curve: p.curve, XDomain: x, YDomain: y,
-				XAxis: chart.Axis{Ticks: 3, Format: func(v float64) string { return end.Add(time.Duration(v * float64(time.Second))).Format("15:04:05") }},
-				YAxis: chart.Axis{Ticks: 3, Format: p.format},
-			})
-			if err != nil {
-				ui.Text(c, "图表数据暂不可用").TextColor(c.Theme().TextMuted)
-				return
-			}
-			plot.Shrink(0)
-		})
+		area.Children(func() { p.plot(c, end, x, y, slot) })
 	})
 }

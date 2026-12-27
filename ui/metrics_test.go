@@ -152,7 +152,7 @@ func TestStatisticsViews(t *testing.T) {
 			}
 			tt.Move(header.X+210, header.Y+90)
 			tt.Frame()
-			if !tt.HasText("接收:") || !tt.HasText("发送:") {
+			if !tt.HasText("收发速率读数") || tt.HasText("接收:") || tt.HasText("发送:") {
 				t.Fatal("hover lacks paired readings", tt.Texts())
 			}
 			if after, _ := tt.Find(next); before != after {
@@ -161,7 +161,7 @@ func TestStatisticsViews(t *testing.T) {
 			savePreview(t, tt, fmt.Sprintf("hover-%d-%s", tc.width, tc.mode))
 			tt.Move(220, 55)
 			tt.Frame()
-			if tt.HasText("接收:") {
+			if tt.HasText("收发速率读数") {
 				t.Fatal("hover did not clear")
 			}
 		}
@@ -271,5 +271,72 @@ func TestChartMotion(t *testing.T) {
 	tt.Frame()
 	if end := reading(); end != "8 MB/s" || mid == start || mid == end || tt.HasText("图表数据暂不可用") {
 		t.Fatal(start, mid, end)
+	}
+}
+
+func TestPlotTooltip(t *testing.T) {
+	for _, tc := range []struct {
+		width int
+		scale float32
+	}{{520, 1}, {520, 1.25}, {1180, 1}} {
+		width := tc.width
+		a := statsExample()
+		tt := ui.NewTester(a.view, width, 1600)
+		if width == 520 {
+			tt.SetTitleBar(ui.TitleBar{Height: 40, Left: 84, Bottom: 27})
+		}
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: tc.scale})
+		tt.Frame()
+		for _, title := range []string{"收发速率", "节点数量", "节点延迟", "节点丢包率"} {
+			plot, ok := tt.Find(title + "图表")
+			if !ok || plot.W < 1 || plot.H < 1 {
+				t.Fatal("missing plot", title, plot)
+			}
+			for _, pos := range []float32{.02, .5, .98} {
+				x, y := plot.X+plot.W*pos, plot.Y+plot.H*pos
+				tt.Move(x, y)
+				tt.Frame()
+				tip, ok := tt.Find(title + "读数")
+				if width == 520 && tc.scale > 1 && pos == .5 && title == "收发速率" {
+					savePreview(t, tt, "large-text")
+				}
+				if !ok || tip.X < plot.X-1 || tip.Y < plot.Y-1 || tip.X+tip.W > plot.X+plot.W+1 || tip.Y+tip.H > plot.Y+plot.H+1 || (tip.X <= x && x <= tip.X+tip.W) {
+					t.Fatalf("%d %s: tooltip %v, plot %v, pointer %v,%v", width, title, tip, plot, x, y)
+				}
+				if after, _ := tt.Find(title + "图表"); after != plot {
+					t.Fatalf("plot shifted %v -> %v", plot, after)
+				}
+			}
+			tt.Move(1, 1)
+			tt.Frame()
+			if tt.HasText(title + "读数") {
+				t.Fatal("leftover tooltip", title)
+			}
+		}
+	}
+}
+
+func TestPlotKeyboard(t *testing.T) {
+	tt := ui.NewTester(statsExample().view, 1180, 820)
+	tt.Frame()
+	const label = "收发速率图表"
+	r, _ := tt.Find(label)
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if !tt.Focused(label) {
+		t.Fatal("plot did not take focus")
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("10:26:42") {
+		t.Fatal("missing previous sample", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("收发速率读数") {
+		t.Fatal("Escape did not dismiss tooltip")
 	}
 }

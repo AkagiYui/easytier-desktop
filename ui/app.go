@@ -92,7 +92,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R21"
+		title += " · 便携版 R22"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -611,7 +611,7 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R21").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R22").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
