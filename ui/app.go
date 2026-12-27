@@ -653,6 +653,44 @@ type deleteTarget struct {
 	revision uint64
 }
 
+// Keep service settings on the identity line, even when several are enabled.
+func networkDetails(c *ui.Context, p Profile) {
+	info := p.NetworkName + "  ·  " + placeholder(p.Hostname)
+	subnets, forwards := len(p.ProxyNetworks), len(p.Forwards)
+	compact := stacked(c) && (forwards > 0 || (subnets > 0 && p.SOCKS5Port != 0))
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).TextColor(c.Theme().TextMuted).Children(func() {
+		ui.Text(c, info).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").Tooltip(info)
+		detail := func(icon *ui.SVG, label, tip string) {
+			ui.Row(c).AlignItems(ui.Center).Gap(5).Tooltip(tip).Children(func() {
+				if !compact {
+					ui.Icon(c, icon).Size(14, 14)
+				}
+				ui.Text(c, label).FontSize(13).MaxLines(1)
+			})
+		}
+		if subnets > 0 {
+			label := "共享子网  " + p.ProxyNetworks[0]
+			if compact || subnets > 1 {
+				label = strconv.Itoa(subnets) + " 个子网"
+			}
+			detail(lucide.Network(), label, "连接时共享子网  "+strings.Join(p.ProxyNetworks, "、"))
+		}
+		if p.SOCKS5Port != 0 {
+			port := strconv.Itoa(int(p.SOCKS5Port))
+			address := "SOCKS5  127.0.0.1:" + port
+			label := address
+			if compact {
+				label = "SOCKS5 " + port
+			}
+			detail(lucide.Router(), label, address)
+		}
+		if forwards > 0 {
+			count := strconv.Itoa(forwards)
+			detail(lucide.ArrowRightLeft(), "转发 "+count+" 条", count+" 条本机转发规则")
+		}
+	})
+}
+
 // Each network card addresses its own profile, independently of the overview filter.
 func (a *App) networks(c *ui.Context) {
 	if a.editing {
@@ -704,24 +742,10 @@ func (a *App) networks(c *ui.Context) {
 					}
 					kit.Chip(c, kit.ChipOptions{Label: tag, Color: color, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
 				})
-				info := p.NetworkName + "  ·  " + placeholder(p.Hostname)
-				ui.Text(c, info).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(info)
+				networkDetails(c, p)
 			})
 			if problem := network.LastError; problem != "" {
 				ui.Text(c, problem).FontSize(13).TextColor(c.Theme().Danger)
-			}
-			if p.SOCKS5Port != 0 || len(p.Forwards) > 0 {
-				desc := ""
-				if p.SOCKS5Port != 0 {
-					desc = "SOCKS5  127.0.0.1:" + strconv.Itoa(int(p.SOCKS5Port)) + "    "
-				}
-				if len(p.Forwards) > 0 {
-					desc += strconv.Itoa(len(p.Forwards)) + " 条本机转发规则"
-				}
-				ui.Text(c, desc).FontSize(13).TextColor(c.Theme().TextMuted)
-			}
-			if len(p.ProxyNetworks) > 0 {
-				ui.Text(c, "连接时共享子网  "+strings.Join(p.ProxyNetworks, "、")).FontSize(13).TextColor(c.Theme().TextMuted)
 			}
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
 				if active {

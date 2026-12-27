@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"easytier.desktop/internal/domain"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -248,5 +249,53 @@ func TestNetworkCardDeleteTarget(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("确认删除") {
 		t.Fatal("stale confirmation after external save")
+	}
+}
+
+func TestNetworkCardDetails(t *testing.T) {
+	for _, width := range []int{minWindowWidth, 720, 900, 1240} {
+		a := multiExample()
+		a.page = "networks"
+		p := &a.profiles[0]
+		p.Hostname = "Studio-PC"
+		tt := ui.NewTester(a.view, width, 900)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tt.Frame()
+		next, ok := tt.Find("家庭网络")
+		if !ok {
+			t.Fatal("missing reference card")
+		}
+		check := func(labels ...string) {
+			t.Helper()
+			tt.Frame()
+			if r, found := tt.Find("家庭网络"); !found || r.Y != next.Y {
+				t.Fatalf("width %d: service details changed card height", width)
+			}
+			info, found := tt.Find(p.NetworkName + "  ·  " + p.Hostname)
+			if !found {
+				t.Fatal("missing network identity")
+			}
+			right := info.X + info.W
+			for _, label := range labels {
+				r, found := tt.Find(label)
+				dy := r.Y + r.H/2 - info.Y - info.H/2
+				if !found || dy < -2 || dy > 2 || r.X < right-1 || r.X+r.W > float32(width) {
+					t.Errorf("%d: %q out of line or overlapping, identity %+v, detail %+v", width, label, info, r)
+				}
+				right = r.X + r.W
+			}
+		}
+		p.ProxyNetworks = []string{"192.168.50.0/24"}
+		check("共享子网  192.168.50.0/24")
+		p.ProxyNetworks = nil
+		p.SOCKS5Port = 1080
+		check("SOCKS5  127.0.0.1:1080")
+		p.ProxyNetworks = []string{"192.168.50.0/24", "172.16.20.0/24"}
+		p.Forwards = make([]domain.PortForward, 3)
+		socks := "SOCKS5  127.0.0.1:1080"
+		if width == minWindowWidth {
+			socks = "SOCKS5 1080"
+		}
+		check("2 个子网", socks, "转发 3 条")
 	}
 }
