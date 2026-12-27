@@ -2,26 +2,16 @@ package coreadapter
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestNodeFixtureDropsConfigAndChecksShape(t *testing.T) {
-	b, e := os.ReadFile(filepath.Join("..", "..", "tests", "probe", "results.json"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	var fixture struct {
-		Queries map[string]struct {
-			Stdout string `json:"stdout"`
-		} `json:"queries"`
-	}
-	if e = json.Unmarshal(b, &fixture); e != nil {
-		t.Fatal(e)
-	}
-	n, e := ParseNode([]byte(fixture.Queries["node_info"].Stdout))
+	n, e := ParseNode([]byte(`{
+  "peer_id": 1, "hostname": "p0-node",
+  "inst_id": "11111111-2222-4333-8444-555555555555",
+  "config": "network_secret = 'dummy'"
+ }`))
 	if e != nil || n.Hostname != "p0-node" || n.InstanceID != "11111111-2222-4333-8444-555555555555" {
 		t.Fatal(n, e)
 	}
@@ -36,17 +26,12 @@ func TestNodeFixtureDropsConfigAndChecksShape(t *testing.T) {
 	}
 }
 func TestPeerFixtureHumanUnits(t *testing.T) {
-	b, e := os.ReadFile(filepath.Join("..", "..", "tests", "probe", "two-node-results.json"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	var fixture struct {
-		Peers []json.RawMessage `json:"peers"`
-	}
-	if e = json.Unmarshal(b, &fixture); e != nil {
-		t.Fatal(e)
-	}
-	peers, traffic, e := ParsePeers(fixture.Peers[0])
+	peers, traffic, e := ParsePeers([]byte(`[
+  {"id":"1","cost":"Local","rx_bytes":"-","tx_bytes":"-"},
+  {"id":"2","cost":"p2p","tunnel_proto":"tcp","nat_type":"Unknown",
+   "version":"2.7.0-8b7f1f01","lat_ms":"0.20","loss_rate":"0.0%",
+   "rx_bytes":"988 B","tx_bytes":"1.08 kB"}
+ ]`))
 	if e != nil || len(peers) != 1 || traffic.RXBytes != 988 || traffic.TXBytes != 1080 || peers[0].LatencyMS != 0.2 {
 		t.Fatalf("%+v %+v %v", peers, traffic, e)
 	}
@@ -65,19 +50,10 @@ func TestOutputCap(t *testing.T) {
 	}
 }
 func TestExactTrafficFixture(t *testing.T) {
-	b, e := os.ReadFile(filepath.Join("..", "..", "tests", "probe", "results.json"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	var fixture struct {
-		Queries map[string]struct {
-			Stdout string `json:"stdout"`
-		} `json:"queries"`
-	}
-	if e = json.Unmarshal(b, &fixture); e != nil {
-		t.Fatal(e)
-	}
-	v, e := ParseTraffic([]byte(fixture.Queries["stats_show"].Stdout))
+	v, e := ParseTraffic([]byte(`[
+  {"name":"traffic_bytes_rx","value":0},
+  {"name":"traffic_bytes_tx","value":"0"}
+ ]`))
 	if e != nil || v.RXBytes != 0 || v.TXBytes != 0 {
 		t.Fatal(v, e)
 	}
