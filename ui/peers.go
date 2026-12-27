@@ -1,0 +1,356 @@
+package desktop
+
+import (
+	"fmt"
+	"net"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	kit "github.com/Cyenoch/mygoui"
+	"github.com/Cyenoch/mygoui/form"
+	"github.com/Cyenoch/mygoui/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+// Show the running profile even if another configuration is selected for the next connection.
+func (a *App) displayProfile() (Profile, bool) {
+	if id := a.snapshot.ActiveProfileID; id != "" && a.snapshot.ObservedState != "Stopped" && a.snapshot.ObservedState != "Failed" {
+		for _, p := range a.profiles {
+			if p.ID == id {
+				return p, true
+			}
+		}
+		return Profile{}, false
+	}
+	return a.current()
+}
+
+func (a *App) hasSample() bool {
+	return a.connected && (a.snapshot.ObservedState == "Running" || a.snapshot.ObservedState == "") &&
+		(a.snapshot.SampledAt != "" || len(a.snapshot.Peers) > 0)
+}
+
+func (a *App) peerCount() string {
+	if !a.hasSample() {
+		return "—"
+	}
+	return fmt.Sprint(max(a.snapshot.PeersTotal, len(a.snapshot.Peers)))
+}
+
+func (a *App) overview(c *ui.Context) {
+	p, ok := a.displayProfile()
+	state := a.snapshot.ObservedState
+	active := state != "" && state != "Stopped" && state != "Failed"
+	title := p.Name
+	if !ok {
+		title = "尚未选择网络"
+	}
+	status := stateLabel(state)
+	if !a.connected {
+		status = "等待同步"
+	} else if state == "Running" && a.hasSample() && len(a.snapshot.Peers) == 0 {
+		status = "等待对端"
+	}
+	t := c.Theme()
+	kit.Card(c, kit.CardOptions{}, func() {
+		ui.Row(c).FillWidth().Gap(10).Padding(16, 18).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, title).FontSize(21).Bold().TextColor(t.Text).MaxLines(1).Ellipsis("…").Shrink(1).Tooltip(title)
+					statusColor := kit.ColorDefault
+					if a.hasSample() && len(a.snapshot.Peers) > 0 {
+						statusColor = kit.ColorSuccess
+					} else if a.connected && state == "Failed" {
+						statusColor = kit.ColorDanger
+					}
+					kit.Chip(c, kit.ChipOptions{Label: status, Color: statusColor, Variant: kit.ChipSoft, Icon: lucide.Activity()}).AlignSelf(ui.Center)
+				})
+				info := "新建网络或导入 TOML 配置后即可连接。"
+				if a.editing {
+					info = "打开「我的网络」继续编辑配置。"
+				}
+				if ok {
+					info = "网络名称  " + p.NetworkName + "    ·    对端地址  " + fmt.Sprint(len(p.Peers))
+				}
+				if a.hasSample() {
+					info = "本机  " + placeholder(a.snapshot.Node.Hostname) + "    ·    Peer ID  " + placeholder(a.snapshot.Node.PeerID)
+				}
+				ui.Text(c, info).TextColor(t.TextMuted).FontSize(13).MaxLines(1).Ellipsis("…").Tooltip(info)
+			})
+			if !ok && !active && !a.editing {
+				if action(c, "import-main", "导入 TOML", kit.ButtonOutline, lucide.FileInput(), !a.connected || a.busy) {
+					a.importFile()
+				}
+			} else if action(c, "manage-main", "我的网络", kit.ButtonOutline, lucide.Network(), false) {
+				a.page = "networks"
+			}
+			if active {
+				if action(c, "stop-main", "断开网络", kit.ButtonDestructiveOutline, lucide.PowerOff(), !a.connected || a.busy || state == "Stopping") {
+					a.lifecycle("StopNetwork", p)
+				}
+			} else if ok {
+				if action(c, "start-main", "连接网络", kit.ButtonPrimary, lucide.Power(), !a.connected || a.busy) {
+					a.lifecycle("StartNetwork", p)
+				}
+			} else if !a.editing && action(c, "first-create", "新建网络", kit.ButtonPrimary, lucide.Plus(), !a.connected) {
+				a.edit(Profile{DHCP: true})
+			}
+		})
+		if ok || active {
+			ip, rx, tx := "—", "—", "—"
+			if a.hasSample() {
+				ip = placeholder(a.snapshot.Node.IPv4)
+				rx = byteLabel(a.snapshot.Traffic.RX)
+				tx = byteLabel(a.snapshot.Traffic.TX)
+			}
+			ui.Row(c).FillWidth().Padding(14, 18, 17).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Gap(10).Children(func() {
+				w, _ := c.Size()
+				size := float32(22)
+				if w < 1060 {
+					size = 17
+				}
+				for i, m := range []struct {
+					key, value string
+					weight     float32
+				}{{"本机虚拟 IP", ip, 1.55}, {"在线对端", a.peerCount(), .8}, {"累计接收", rx, 1}, {"累计发送", tx, 1}} {
+					ui.Column(c).Grow(m.weight).MinWidth(0).Gap(5).Children(func() {
+						ui.Text(c, m.key).FontSize(12).TextColor(t.TextMuted)
+						color := t.Text
+						if i == 1 && a.hasSample() {
+							color = t.Accent
+						}
+						ui.Text(c, m.value).FontSize(size).Bold().TextColor(color).MaxLines(1).Ellipsis("…").Selectable()
+					})
+				}
+			})
+		}
+	})
+	if !a.connected {
+		return
+	}
+	if a.snapshot.LastError != "" {
+		a.banner(c, "网络状态异常", a.snapshot.LastError, kit.ColorWarning)
+	}
+	a.peerPanel(c, true)
+	if ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
+		a.endpoints(c, p)
+	}
+	if a.portable && !active {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
+			ui.Icon(c, lucide.LockKeyhole()).Size(14, 14)
+			ui.Text(c, "配置和密钥加密保存在本机，确认退出后会断网。").FontSize(12)
+		})
+	}
+	if a.hello.SecurityWarning != "" {
+		a.banner(c, "安全与发布状态", a.hello.SecurityWarning, kit.ColorWarning)
+	}
+}
+
+func (a *App) endpoints(c *ui.Context, p Profile) {
+	t := c.Theme()
+	card(c, func() {
+		ui.Text(c, "配置中的地址").Bold().FontSize(15).TextColor(t.Text)
+		ui.Row(c).FillWidth().Gap(18).Children(func() {
+			for _, group := range []struct {
+				label string
+				items []string
+			}{{"对端地址", p.Peers}, {"本机监听", p.Listeners}} {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+					ui.Textf(c, "%s  ·  %d", group.label, len(group.items)).TextColor(t.TextMuted).FontSize(12)
+					if len(group.items) == 0 {
+						ui.Text(c, "未配置").TextColor(t.TextMuted)
+					}
+					for _, addr := range group.items {
+						ui.Text(c, addr).FontSize(13).TextColor(t.Text).Selectable().MaxLines(1).Ellipsis("…").Tooltip(addr)
+					}
+				})
+			}
+		})
+	})
+}
+
+func routeLabel(cost string) string {
+	if cost == "p2p" {
+		return "直连"
+	}
+	if strings.HasPrefix(cost, "relay(") && strings.HasSuffix(cost, ")") {
+		return "中继"
+	}
+	return "—"
+}
+
+func (p Peer) matches(query string) bool {
+	for _, value := range []string{p.Hostname, p.IPv4, p.ID, p.Protocol, p.Route, routeLabel(p.Route), p.NAT, p.Version} {
+		if strings.Contains(strings.ToLower(value), query) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) nodes(c *ui.Context) {
+	a.peerPanel(c, false)
+	if a.connected {
+		if p, ok := a.displayProfile(); ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
+			a.endpoints(c, p)
+		}
+	}
+}
+
+func (a *App) peerPanel(c *ui.Context, preview bool) {
+	t := c.Theme()
+	s := a.snapshot
+	kit.Card(c, kit.CardOptions{}, func() {
+		ui.Row(c).FillWidth().Gap(10).Padding(13, 16).AlignItems(ui.Center).Children(func() {
+			heading := "在线节点"
+			if !preview {
+				if profile, ok := a.displayProfile(); ok && a.connected {
+					heading = profile.Name
+				} else {
+					heading = "对端设备"
+				}
+			}
+			ui.Text(c, heading).FontSize(17).Bold().TextColor(t.Text).Shrink(1).MaxLines(1).Ellipsis("…").Tooltip(heading)
+			kit.Chip(c, kit.ChipOptions{Label: a.peerCount(), Color: kit.ColorAccent, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
+			if a.hasSample() && s.SampledAt != "" {
+				ui.Text(c, "采样 "+logTime(s.SampledAt)).FontSize(12).TextColor(t.TextMuted)
+			}
+			ui.Spacer(c)
+			if preview && len(s.Peers) > 0 && a.hasSample() {
+				if action(c, "show-peers", "查看全部", kit.ButtonGhost, lucide.ArrowRight(), false) {
+					a.peerFilter = ""
+					a.page = "nodes"
+				}
+			} else if a.hasSample() && len(s.Peers) > 0 {
+				ui.Column(c).Width(248).Children(func() {
+					form.SearchField(c.Key("peer-filter"), &a.peerFilter, form.SearchFieldOptions{FullWidth: true, Placeholder: "搜索设备、IP、ID 或协议", AriaLabel: "搜索节点"})
+				})
+			}
+		})
+		if !a.connected || !a.hasSample() || len(s.Peers) == 0 {
+			msg := "连接网络后，这里会显示已发现的设备。"
+			switch {
+			case !a.connected:
+				msg = "网络进程未连接，无法获取节点。"
+			case s.ObservedState == "Starting":
+				msg = "正在启动网络，等待首次节点采样。"
+			case s.ObservedState == "Failed":
+				msg = "网络连接失败，请查看运行日志。"
+			case s.ObservedState == "Running" && !a.hasSample():
+				msg = "暂时无法读取节点，正在重新采样。"
+			case s.ObservedState == "Running":
+				msg = "本机已启动，尚未发现其他设备。请确认双方使用相同的网络名称和密钥，并检查对端地址与端口。"
+				if p, ok := a.displayProfile(); ok && len(p.Peers) == 0 {
+					msg = "未配置对端地址。请在“我的网络”添加对端，或等待其他设备主动连接本机。"
+				}
+			}
+			ui.Text(c, msg).FillWidth().Padding(10, 16, 20).FontSize(13).TextColor(t.TextMuted)
+			return
+		}
+		if s.PeersTruncated {
+			ui.Textf(c, "本次只返回 %d 个节点，共 %d 个。", len(s.Peers), s.PeersTotal).Padding(6, 16).TextColor(t.Warning)
+		}
+		query := ""
+		if !preview {
+			query = strings.ToLower(strings.TrimSpace(a.peerFilter))
+		}
+		w, _ := c.Size()
+		wide := w >= 1100
+		ui.Row(c).FillWidth().Padding(9, 16).Gap(8).Background(t.Background).Children(func() {
+			for _, v := range []struct {
+				name  string
+				width float32
+			}{{"设备 / Peer ID", 0}, {"虚拟 IP · 点击复制", 130}, {"连接 / 协议", 86}, {"延迟 / 丢包", 90}, {"接收 / 发送", 100}, {"NAT / 版本", 138}} {
+				if !wide && v.width == 138 {
+					continue
+				}
+				text := ui.Text(c, v.name).FontSize(12).TextColor(t.TextMuted)
+				if v.width == 130 {
+					text.TextAlign(ui.Center)
+				}
+				if v.width == 0 {
+					text.Grow(1)
+				} else {
+					text.Width(v.width)
+				}
+			}
+		})
+		shown := 0
+		for _, p := range s.Peers {
+			if query != "" && !p.matches(query) {
+				continue
+			}
+			a.peerRow(c, p, wide, preview)
+			shown++
+			if preview && shown >= 5 {
+				break
+			}
+		}
+		if shown == 0 {
+			ui.Text(c, "没有匹配的节点").Padding(16).TextColor(t.TextMuted)
+		}
+		if preview && len(s.Peers) > shown {
+			ui.Textf(c, "另有 %d 个节点，可在“在线节点”中搜索。", max(len(s.Peers), s.PeersTotal)-shown).FontSize(12).Padding(8, 16).TextColor(t.TextMuted)
+		}
+	})
+}
+
+func (a *App) peerRow(c *ui.Context, p Peer, wide, preview bool) {
+	t := c.Theme()
+	route := routeLabel(p.Route)
+	routeColor := t.Accent
+	if route == "中继" {
+		routeColor = t.Warning
+		if !t.Dark {
+			routeColor = ui.RGB(161, 83, 5)
+		}
+	} else if route == "—" {
+		routeColor = t.TextMuted
+	}
+	latency := "—"
+	if p.LatencyKnown || p.Latency > 0 {
+		latency = fmt.Sprintf("%.2f ms", p.Latency)
+	}
+	loss, rx, tx := placeholder(p.Loss), byteLabel(p.RX), byteLabel(p.TX)
+	if route == "中继" && p.Protocol == "" {
+		loss = "—"
+		rx = "—"
+		tx = "—"
+	}
+	ui.Column(c.Key("peer-"+p.ID)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(10, 16).Gap(5).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			pair := func(width float32, top, bottom string, color ui.Color) {
+				col := ui.Column(c).Gap(4)
+				if width == 0 {
+					col.Grow(1).MinWidth(0)
+				} else {
+					col.Width(width)
+				}
+				col.Children(func() {
+					ui.Text(c, top).FontSize(13).Bold().TextColor(color).MaxLines(1).Ellipsis("…").Tooltip(top)
+					ui.Text(c, bottom).FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…").Tooltip(bottom)
+				})
+			}
+			pair(0, placeholder(p.Hostname), placeholder(p.ID), t.Text)
+			ui.Column(c).Width(130).Children(func() {
+				if net.ParseIP(p.IPv4).To4() != nil {
+					if kit.Button(c.Key("ip-"+p.ID), kit.ButtonOptions{Label: p.IPv4, Variant: kit.ButtonLink, Size: theme.ButtonSmall, Tooltip: "点击复制虚拟 IP", FullWidth: true}).TextColor(t.Accent).Clicked() {
+						c.WriteClipboard(p.IPv4)
+						c.Toast("已复制 " + p.IPv4)
+					}
+				} else {
+					ui.Text(c, "—").TextColor(t.TextMuted)
+				}
+			})
+			pair(86, route, placeholder(strings.ToUpper(p.Protocol)), routeColor)
+			pair(90, latency, loss, t.Text)
+			pair(100, "↓ "+rx, "↑ "+tx, t.Text)
+			if wide {
+				pair(138, placeholder(p.NAT), placeholder(p.Version), t.Text)
+			}
+		})
+		if !wide && !preview {
+			ui.Text(c, "NAT  "+placeholder(p.NAT)+"    ·    版本  "+placeholder(p.Version)).FontSize(11).MaxLines(1).Ellipsis("…").TextColor(t.TextMuted)
+		}
+	})
+}

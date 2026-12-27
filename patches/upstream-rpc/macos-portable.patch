@@ -1,0 +1,14 @@
+--- a/easytier/src/instance/config.rs
++++ b/easytier/src/instance/config.rs
+@@ -50,7 +50,10 @@
+             feature = "public-ipv6-provider"
+         )),
+         gateway_enabled: cfg!(feature = "socks5"),
+-        proxy_enabled: cfg!(any(feature = "kcp", feature = "quic")),
++        // The portable build includes the packet proxy and
++        // userspace TCP stack, without the optional KCP or QUIC transports.
++        proxy_enabled: cfg!(any(feature = "kcp", feature = "quic",
++            all(feature = "icmp-proxy", feature = "smoltcp"))),
+         vpn_portal_enabled: cfg!(feature = "wireguard"),
+         magic_dns_enabled: cfg!(feature = "magic-dns"),
+         kcp_enabled: cfg!(feature = "kcp"),

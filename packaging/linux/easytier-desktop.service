@@ -1,0 +1,34 @@
+[Unit]
+Description=EasyTier Desktop privileged Helper
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStartPre=+/opt/.easytier-desktop-update/recovery/easytier-installer preflight
+ExecStart=/opt/easytier-desktop/bin/easytier-helper
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillMode=control-group
+SendSIGKILL=yes
+RuntimeDirectory=easytier-desktop
+RuntimeDirectoryMode=0755
+StateDirectory=easytier-desktop
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/easytier-desktop /run/easytier-desktop
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE
+# Sandbox/capability compatibility with real TUN is NOT yet accepted.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,70 @@
+{
+  "upstream": "EasyTier",
+  "version": "2.7.0",
+  "commit": "8b7f1f0196edb5b580829ed5f135050fb5853478",
+  "source_url": "https://github.com/EasyTier/EasyTier/archive/8b7f1f0196edb5b580829ed5f135050fb5853478.tar.gz",
+  "source_sha256": "e7606fdd682d330cad70cf0962c38a200b53a4c57603006439ff4fc936e3d036",
+  "patch_revision": "rpc-auth-v1",
+  "rpc_auth_protocol": "stdin-v1",
+  "patch_sha256": "3d108cffe604340ddf4bdd53fd975684333c5bd26761506ddae045f031c080d4",
+  "rustc": "1.100.0",
+  "protoc": "32.1",
+  "features": [
+    "cli",
+    "management",
+    "tun",
+    "linux-netlink",
+    "smoltcp",
+    "icmp-proxy",
+    "ring-crypto",
+    "dhcp-ipv4"
+  ],
+  "profile": "dev (debug=0, symbols stripped)",
+  "magic_dns": "compile blocked",
+  "platforms_built": [
+    "linux-amd64"
+  ],
+  "binaries": {
+    "easytier-core": "125437277c77bb072e09da3da474ef520d1bcc6fcc512b5595c70deef05b35f9",
+    "easytier-cli": "3bb98d80a71878044b315ccebe2b4dd15bc69135b98b788c594326fbc9ae1f73"
+  },
+  "patched_files": {
+    "Cargo.lock": "8637200edf59d9c0529de190e1f2365d21217a8cd916ad8795502eaec5e3ded8",
+    "easytier/Cargo.toml": "5b276839505df7cd1db4810d8e7ccccbbc9f4396bc07f9b7d6a5362a44a39056",
+    "easytier/src/proto/rpc/mod.rs": "a82016ece46522ea01303d9ead783bef102369940cfc7d56d513b6cc4d893988",
+    "easytier/src/proto/rpc/auth.rs": "a5748fb2ceb3d6832e3a31009fe6040b3cde36ebf51d280e29c0e2f0abe87f26",
+    "easytier/src/rpc_service/api.rs": "1c1fd3af87a63e76d29a38c9acc5421d526cee4ed19d6d8c5877ec9c20aa91e9",
+    "easytier/src/easytier-cli.rs": "42aa032e92c9a7683cbcb82a6b90ba662a589142669cbbb9aa7126f32eb65af5",
+    "easytier/src/common/constants.rs": "b2eee91951e1d8066d1d31f6729e5ae09a1e613870babd9bffd9fbc81baefec1"
+  },
+  "build_parameters": {
+    "rustup_toolchain": "1.100.0",
+    "cargo_locked": true,
+    "default_features": false,
+    "dev_debug": 0,
+    "jobs": 2,
+    "protoc": "32.1"
+  },
+  "signature": "none; source/patch/binary hashes are integrity metadata, not signing evidence",
+  "verification": {
+    "linux_auth_unit_tests": {
+      "passed": 4,
+      "failed": 0
+    },
+    "linux_real_rpc_attack_probe": "PASS; tests/probe/authenticated-rpc-results.json",
+    "clean_fixed_source_patch_application": "PASS; seven modified file digests checked",
+    "final_build_script_and_stage": "PASS; reproduced same stripped binary hashes",
+    "cross_checks": {
+      "x86_64-pc-windows-gnu": {
+        "exit_code": 101,
+        "kind": "cargo check; not a linked binary or native runtime test",
+        "cross_c_compiler": "0.15.1 verified official archive"
+      },
+      "aarch64-apple-darwin": {
+        "exit_code": 0,
+        "kind": "cargo check; not a linked binary or native runtime test",
+        "cross_c_compiler": "0.15.1 verified official archive"
+      }
+    }
+  }
+}

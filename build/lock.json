@@ -1,0 +1,43 @@
+{
+  "product_version": "0.1.0",
+  "helper_protocol": {
+    "major": 1,
+    "minor": 1
+  },
+  "config_schema": 1,
+  "easytier_version": "2.7.0",
+  "easytier_commit": "8b7f1f0196edb5b580829ed5f135050fb5853478",
+  "targets": [
+    {
+      "target": "linux-amd64",
+      "asset": "easytier-linux-x86_64-v2.7.0.zip",
+      "url": "https://github.com/EasyTier/EasyTier/releases/download/v2.7.0/easytier-linux-x86_64-v2.7.0.zip",
+      "archive_sha256": "442238912065537c280869089217303e3d2813e9c5d2a6b14deaf25667065aa2",
+      "files": {
+        "easytier-core": "f55f7b2116afc6ebe18f86ebf37802ce9991e71fd0053978522932c45218aec5",
+        "easytier-cli": "83cbfed278b3c3456185d2da120cfba317385674d815dcd565d13f13f317d122"
+      }
+    },
+    {
+      "target": "windows-amd64",
+      "asset": "easytier-windows-x86_64-v2.7.0.zip",
+      "url": "https://github.com/EasyTier/EasyTier/releases/download/v2.7.0/easytier-windows-x86_64-v2.7.0.zip",
+      "archive_sha256": "790fd9be347b00753570ac2b65f874a591ede9427603fe34e74a86b2b084847f",
+      "files": {
+        "easytier-core.exe": "6490c6f5b5b809065517bb3324ca34c0f1f367f81b7fda04a6352391508b8ff8",
+        "easytier-cli.exe": "3afdf2e4306c3f8d65408ddd230c7e4118ffdb5d550921022aed9966693c82ba",
+        "wintun.dll": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
+      }
+    },
+    {
+      "target": "darwin-arm64",
+      "asset": "easytier-macos-aarch64-v2.7.0.zip",
+      "url": "https://github.com/EasyTier/EasyTier/releases/download/v2.7.0/easytier-macos-aarch64-v2.7.0.zip",
+      "archive_sha256": "ff0ad04fd6fcc462021a3b3161ed82270dd9e7927221ecb22009f0df697bdf52",
+      "files": {
+        "easytier-core": "9aa657ca42534d539bf9abf0f9ea71cf4e428af504237424138c7c29fe96f077",
+        "easytier-cli": "3a4538a2fe303cedd02a19d7eb3327d6a447995a785e33b589019866ba5a25f7"
+      }
+    }
+  ]
+}

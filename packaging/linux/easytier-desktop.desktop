@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=EasyTier Desktop
+Name[zh_CN]=EasyTier 桌面客户端
+Comment=Manage EasyTier through the installed system Helper
+Exec=/opt/easytier-desktop/bin/easytier-desktop
+Terminal=false
+Categories=Network;

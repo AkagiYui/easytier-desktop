@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Pinned SHA-256 checksums of upstream Rust source files"
+condition = "AND"
+paths = ['''(^|/)patches/upstream-rpc/(v2\.7\.2/)?provenance\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"easytier/src/(proto/rpc/auth|rpc_service/api)\.rs": "[0-9a-f]{64}",?\s*$''']
