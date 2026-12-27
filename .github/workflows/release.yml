@@ -1,4 +1,4 @@
-name: Portable release
+name: Desktop release
 on:
   workflow_dispatch:
     inputs:
@@ -8,8 +8,12 @@ on:
         required: true
         default: macos-26
         options: [macos-26, macos-15, mac-mini]
+      repackage:
+        description: Package the verified portable files from the existing R13 release
+        type: boolean
+        default: false
       publish:
-        description: Publish a new release after both builds pass
+        description: Publish after tests (append installers only in repackage mode)
         type: boolean
         default: false
   push:
@@ -65,12 +69,16 @@ jobs:
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
             asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe
+            installer: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R13.exe
+            published_sha: da7b735d509191b7a7667012aab05d7b21bf2281a66b28a877189383fd06c375
           - host: ${{ inputs.macos_runner || 'macos-26' }}
             platform: macos
             target: aarch64-apple-darwin
             protoc: osx-aarch_64
             digest: a7b51b2113862690fa52c62f8891a6037bafb9db88d4f9924c486de9d9bb89d5
             asset: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R13.zip
+            installer: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R13.dmg
+            published_sha: dd4d43b3586bf84fedc4444f17ae0dd6a8981b3e21155a70009ac512f1afd453
     runs-on: ${{ matrix.host }}
     steps:
       - name: Verify self-hosted Apple Silicon runner
@@ -87,14 +95,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Download and verify the existing release payload
+        if: inputs.repackage
+        run: |
+          file="${{ matrix.asset }}"
+          mkdir -p "$(dirname "$file")"
+          curl -fsSL --retry 4 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.1.0-r13/${file##*/}" -o "$file"
+          echo "${{ matrix.published_sha }}  $file" | shasum -a 256 -c -
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
+        if: matrix.platform == 'windows' || !inputs.repackage
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Install build tools
+        if: ${{ !inputs.repackage }}
         run: |
           if [[ "$RUNNER_OS" == macOS && -x /opt/homebrew/opt/rustup/bin/rustup ]]; then
             export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
@@ -111,7 +128,7 @@ jobs:
           go mod verify
           python3 patches/upstream-rpc/fetch_apply.py --portable
       - name: Cross-build the Windows GUI, core and CLI
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && !inputs.repackage
         env:
           KCP_SYS_EXTRA_HEADER_PATH: /usr/x86_64-w64-mingw32/include
         run: |
@@ -121,7 +138,7 @@ jobs:
           python3 scripts/windows-portable-core.py
           python3 scripts/windows-portable.py
       - name: Build and verify the macOS app
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && !inputs.repackage
         run: |
           cargo fetch --locked --manifest-path patches/upstream-rpc/v2.7.2/source/Cargo.toml --target aarch64-apple-darwin
           python3 scripts/macos-portable.py
@@ -133,16 +150,44 @@ jobs:
           go vet -tags portable -buildvcs=false ./...
           TMPDIR=/private/tmp go test -tags portable -race -buildvcs=false -count=1 ./...
           python3 tests/probe/local_portal.py .test-state/mac-pair
+      - name: Package Windows Setup and verify the embedded executable
+        if: matrix.platform == 'windows'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y nsis p7zip-full
+          python3 scripts/windows-setup.py "${{ matrix.asset }}"
+      - name: Create, mount and verify the macOS disk image
+        if: matrix.platform == 'macos'
+        run: python3 scripts/macos-dmg.py "${{ matrix.asset }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: portable-${{ matrix.platform }}
-          path: ${{ matrix.asset }}
+          name: desktop-${{ matrix.platform }}
+          path: |
+            ${{ matrix.asset }}
+            ${{ matrix.installer }}
           if-no-files-found: error
           retention-days: 5
           compression-level: 0
 
-  release:
+  test-setup:
     needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-windows
+          path: dist
+      - name: Test install, reinstall and uninstall
+        shell: pwsh
+        working-directory: dist
+        run: ../scripts/test-windows-setup.ps1
+
+  release:
+    needs: test-setup
     concurrency: publish-portable-release
     if: (github.ref == 'refs/heads/main' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0-r13')
     runs-on: ubuntu-24.04
@@ -152,7 +197,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: portable-*
+          pattern: desktop-*
           merge-multiple: true
           path: dist
       - name: Publish verified artifacts
@@ -163,8 +208,15 @@ jobs:
         run: |
           exe=EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe
           mac=EasyTier-Desktop-0.1.0-macOS-arm64-R13.zip
-          test -s "$exe" && test -s "$mac" || exit 1
-          sha256sum "$exe" "$mac" > SHA256SUMS
-          gh release create v0.1.0-r13 "$exe" "$mac" SHA256SUMS \
-            --target "$GITHUB_SHA" --title "EasyTier Desktop 0.1.0 R13" \
-            --notes "非官方便携测试版，内置 EasyTier v2.7.2。支持 Magic DNS、ACL、WireGuard 门户、出口节点及多线程配置。Windows x64 未做发行者签名，macOS 13+ Apple Silicon 使用本地签名，未经公证。请核对 SHA256SUMS。"
+          setup=EasyTier-Desktop-0.1.0-Windows-x64-Setup-R13.exe
+          dmg=EasyTier-Desktop-0.1.0-macOS-arm64-R13.dmg
+          for file in "$exe" "$mac" "$setup" "$dmg"; do test -s "$file"; done
+          if [[ "${{ inputs.repackage }}" == true ]]; then
+            sha256sum "$setup" "$dmg" > SHA256SUMS-installers
+            gh release upload v0.1.0-r13 "$setup" "$dmg" SHA256SUMS-installers
+          else
+            sha256sum "$exe" "$mac" "$setup" "$dmg" > SHA256SUMS
+            gh release create v0.1.0-r13 "$exe" "$mac" "$setup" "$dmg" SHA256SUMS \
+              --target "$GITHUB_SHA" --title "EasyTier Desktop 0.1.0 R13" \
+              --notes "非官方测试版，内置 EasyTier v2.7.2。Windows x64 提供安装包和便携版，未做发行者签名。macOS 13+ Apple Silicon 提供 DMG 和 ZIP，使用本地签名，未经公证。请核对 SHA256SUMS。"
+          fi
