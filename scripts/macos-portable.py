@@ -1,4 +1,5 @@
 """Build the arm64 portable Mac app and a signed, self-contained network helper."""
+from desktop_version import CORE, PATCHES, REVISION, ZIP
 from portable_licenses import license_files
 import hashlib
 import json
@@ -14,11 +15,11 @@ root = Path(__file__).resolve().parents[1]
 cache = root/'.test-state'
 cache.mkdir(exist_ok=True)
 target = 'aarch64-apple-darwin'
-upstream = root/'patches/upstream-rpc/v2.7.2'
+upstream = PATCHES
 meta = json.loads((upstream/'provenance.json').read_text())
 out = root/'artifacts/macos'
 out.mkdir(parents=True,exist_ok=True)
-archive = out/'EasyTier-Desktop-0.1.0-macOS-arm64-R22.zip'
+archive = out/ZIP
 if platform.system() != 'Darwin' or platform.machine() != 'arm64':
     raise SystemExit('Requires an Apple Silicon Mac')
 os.chdir(root)
@@ -104,8 +105,8 @@ func main(){
     (contents/'Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleName='EasyTier Desktop',CFBundleDisplayName='EasyTier Desktop',
         CFBundleExecutable=gui.name,CFBundleIdentifier='com.easytier.desktop.portable',
-        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion='22',
-        CFBundleShortVersionString='0.1.0',CFBundleInfoDictionaryVersion='6.0',
+        CFBundleIconFile='App.icns',CFBundlePackageType='APPL',CFBundleVersion=REVISION,
+        CFBundleShortVersionString=CORE,CFBundleInfoDictionaryVersion='6.0',
         CFBundleDevelopmentRegion='zh_CN',LSMinimumSystemVersion='13.0',
         LSApplicationCategoryType='public.app-category.utilities',NSHighResolutionCapable=True,
         NSLocalNetworkUsageDescription='连接你配置的 EasyTier 网络并发现局域网中的在线节点。')))

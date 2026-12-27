@@ -1,9 +1,10 @@
 """Build the portable Core in a private tree without editing the installed edition."""
+from desktop_version import PATCHES
 from pathlib import Path
 import hashlib, json, os, shutil, subprocess, sys, tempfile
 
 root = Path(__file__).resolve().parents[1]
-patches = root / 'patches/upstream-rpc/v2.7.2'
+patches = PATCHES
 cache = root / '.test-state'
 cache.mkdir(exist_ok=True)
 target = 'x86_64-pc-windows-gnu'

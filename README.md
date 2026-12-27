@@ -4,12 +4,16 @@
 
 ## 下载
 
-| 平台 | 安装包 | 免安装 |
-| --- | --- | --- |
-| Windows x64 | [Setup 安装包](https://github.com/AkagiYui/easytier-desktop/releases/download/v0.1.0-r13/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R13.exe) | [便携版 EXE](https://github.com/AkagiYui/easytier-desktop/releases/download/v0.1.0-r13/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe) |
-| macOS 13+ · Apple Silicon | [DMG 磁盘映像](https://github.com/AkagiYui/easytier-desktop/releases/download/v0.1.0-r13/EasyTier-Desktop-0.1.0-macOS-arm64-R13.dmg) | [ZIP 压缩包](https://github.com/AkagiYui/easytier-desktop/releases/download/v0.1.0-r13/EasyTier-Desktop-0.1.0-macOS-arm64-R13.zip) |
+[下载最新版本与校验文件](https://github.com/AkagiYui/easytier-desktop/releases/latest)
 
-[R13 测试版与校验文件](https://github.com/AkagiYui/easytier-desktop/releases/tag/v0.1.0-r13) · Windows 版未做发行者签名，macOS 版使用本地签名，未经 Apple 公证。
+| 平台 | 安装版 | 便携版 |
+| --- | --- | --- |
+| Windows x64 | Setup.exe | Portable.exe |
+| macOS 13+ · Apple Silicon | DMG | ZIP |
+
+桌面端版本的前三段与内置 EasyTier 一致，最后一段是桌面端修订号。例如 `2.7.2.1` 表示基于 EasyTier `2.7.2` 的第一个桌面端修订版。更换核心版本后，修订号从 1 重新开始。
+
+Windows 版未做发行者签名，macOS 版使用本地签名，未经 Apple 公证。
 
 ## 界面预览
 
@@ -36,8 +40,8 @@
 2. 在 **我的网络** 中选择 **导入 TOML**，或点击 **新建网络**。手动配置时，各设备使用相同的网络名称和密钥，并填写可访问的对端节点地址。
 3. 保存配置并点击 **连接**。在 **在线节点** 中确认对端上线，点击虚拟 IP 即可复制。
 
-R17 起可在 **我的网络** 逐个连接多个网络。请为各网络分配不同的监听端口和不重叠的虚拟网段。R19 起，点击 **连接概览** 中的对端数可直接查看相应网络的 **在线节点**，点击汇总数量可查看全部网络。界面和 Helper 需配套更新。
+可在 **我的网络** 逐个连接多个网络。请为各网络分配不同的监听端口和不重叠的虚拟网段。点击 **连接概览** 中的对端数可直接查看相应网络的 **在线节点**，点击汇总数量可查看全部网络。界面和 Helper 需配套更新。
 
-Windows 可收起到系统托盘。macOS 从 R21 起关闭窗口或按 ⌘W 后只保留菜单栏图标，网络继续运行。点击菜单栏图标，选择「显示主窗口」即可恢复。确认退出后会断开所有网络，配置和密钥加密保存在本机。
+Windows 可收起到系统托盘。macOS 关闭窗口或按 ⌘W 后只保留菜单栏图标，网络继续运行。点击菜单栏图标，选择「显示主窗口」即可恢复。确认退出后会断开所有网络，配置和密钥加密保存在本机。
 
 需要自定义路由或访问权限时，可在网络配置中设置子网共享、端口转发、Magic DNS、ACL、WireGuard 门户和出口节点。

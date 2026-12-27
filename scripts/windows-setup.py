@@ -1,4 +1,5 @@
 """Wrap the verified x64 GUI in a per-user installer and compare its payload."""
+from desktop_version import EXE, SETUP, VERSION
 import hashlib
 import os
 from pathlib import Path
@@ -8,12 +9,15 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R22.exe'
-out = root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R22.exe'
+src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/portable' / EXE
+out = root / 'artifacts/portable' / SETUP
 out.parent.mkdir(parents=True, exist_ok=True)
 seven = shutil.which('7zz') or shutil.which('7z')
 if not seven or not src.is_file():
     raise SystemExit('Require 7-Zip and a built Windows portable executable')
+
+if VERSION.encode('utf-16le') not in src.read_bytes():
+    raise SystemExit('Portable executable does not contain the expected version resource')
 
 with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     work = Path(directory)
@@ -22,7 +26,7 @@ with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     subprocess.run([os.environ.get('GO', 'go'), 'run', '-buildvcs=false',
                     './scripts/windows-icon', icon], cwd=root, check=True)
     subprocess.run(['makensis', '-V2', '-INPUTCHARSET', 'UTF8', f'-DAPP_ICON={icon}',
-                    f'-DPAYLOAD={src}', f'-DOUTPUT={setup}', root / 'packaging/windows/setup.nsi'],
+                    f'-DVERSION={VERSION}', f'-DPAYLOAD={src}', f'-DOUTPUT={setup}', root / 'packaging/windows/setup.nsi'],
                    check=True)
     subprocess.run([seven, 'x', '-bd', '-y', f'-o{work}', setup, 'EasyTier Desktop.exe'],
                    check=True, stdout=subprocess.DEVNULL)

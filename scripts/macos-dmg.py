@@ -1,4 +1,6 @@
 """Create and mount-test a read-only drag-to-Applications disk image."""
+from desktop_version import CORE, DMG, REVISION
+import plistlib
 import hashlib
 import os
 from pathlib import Path
@@ -7,7 +9,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R22.dmg'
+out = root / 'artifacts/macos' / DMG
 src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else out.with_suffix('.zip')
 out.parent.mkdir(parents=True, exist_ok=True)
 name = 'EasyTier Desktop'
@@ -28,6 +30,9 @@ with tempfile.TemporaryDirectory(dir=out.parent) as directory:
     if set(stage.iterdir()) != {app} or app.is_symlink() or not app.is_dir():
         raise SystemExit('Expected exactly one application in the macOS archive')
     run('codesign', '--verify', '--deep', '--strict', app)
+    info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+    if (info['CFBundleShortVersionString'], info['CFBundleVersion']) != (CORE, REVISION):
+        raise SystemExit('Unexpected application version in macOS archive')
     (stage / 'Applications').symlink_to('/Applications')
     run('hdiutil', 'create', '-quiet', '-fs', 'HFS+', '-format', 'UDZO',
         '-volname', name, '-srcfolder', stage, image)

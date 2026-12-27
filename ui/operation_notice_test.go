@@ -2,8 +2,10 @@ package desktop
 
 import (
 	"errors"
-	"github.com/egoist/mygo/ui"
 	"testing"
+
+	"easytier.desktop/internal/version"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestIndependentOperationNotices(t *testing.T) {
@@ -41,6 +43,11 @@ func TestAboutDistinguishesHarnessFromInstalledService(t *testing.T) {
 func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 	a := &App{portable: true, connected: true, page: "settings", theme: appearanceTheme("light", false)}
 	tt := ui.NewTester(a.view, 1180, 820)
+	for _, label := range []string{"v" + version.Desktop, "桌面端版本", version.Desktop, "EasyTier 版本", version.Core} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing version before first sync: %s", label)
+		}
+	}
 	hint := "退出后断网，保留配置"
 	if macPortable {
 		hint = "关窗保持连接，退出则断网"

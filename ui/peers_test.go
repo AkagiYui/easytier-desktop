@@ -90,9 +90,10 @@ func TestRenderPeerPreview(t *testing.T) {
 		page, theme   string
 		width, height int
 	}{{"portal", "light", 1180, 820}, {"acl", "dark", 900, 600}, {"dns", "light", 900, 600}, {"overview", "light", 1180, 820}, {"nodes", "dark", 900, 600}, {"nodes", "light", 1180, 820}, {"empty", "light", 900, 600},
-		{"derp", "light", 1180, 820}, {"derp", "dark", 900, 600}, {"gateway", "light", 1180, 820}, {"gateway", "dark", 900, 600}, {"traffic", "light", 1180, 820}, {"traffic", "dark", 900, 600}, {"advanced", "light", 1180, 820}, {"advanced", "dark", 900, 600}, {"routing", "light", 1180, 820}, {"routing", "dark", 900, 600}, {"editor", "light", 1180, 820}, {"editor", "dark", 900, 600}, {"exit", "light", 900, 600}, {"invalid", "light", 900, 600}, {"networks", "light", 900, 600}, {"settings", "light", 900, 600}, {"start", "light", 900, 600}} {
+		{"derp", "light", 1180, 820}, {"derp", "dark", 900, 600}, {"gateway", "light", 1180, 820}, {"gateway", "dark", 900, 600}, {"traffic", "light", 1180, 820}, {"traffic", "dark", 900, 600}, {"advanced", "light", 1180, 820}, {"advanced", "dark", 900, 600}, {"routing", "light", 1180, 820}, {"routing", "dark", 900, 600}, {"editor", "light", 1180, 820}, {"editor", "dark", 1180, 820}, {"exit", "light", 900, 600}, {"invalid", "light", 900, 600}, {"networks", "light", 900, 600}, {"settings", "light", 900, 600}, {"start", "light", 900, 600}} {
 		a := peerExample()
 		a.tray = new(mygo.Tray) // render the controls shown after tray initialization
+		a.windowsCaption = true
 		a.page = layout.page
 		a.theme = appearanceTheme(layout.theme, false)
 		if layout.page == "portal" || layout.page == "acl" || layout.page == "dns" || layout.page == "derp" || layout.page == "gateway" || layout.page == "traffic" || layout.page == "advanced" || layout.page == "routing" || layout.page == "editor" || layout.page == "exit" || layout.page == "invalid" {

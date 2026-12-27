@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Make one portable GUI EXE with the authenticated Windows pair and Wintun."""
+from desktop_version import EXE, PATCHES, VERSION
 from portable_licenses import license_files
 import hashlib
 import json
@@ -34,7 +35,7 @@ cache = root/'.test-state'
 source = cache/'portable-bin'
 out = root/'artifacts'/'portable'
 out.mkdir(parents=True,exist_ok=True)
-exe = out/'EasyTier-Desktop-0.1.0-Windows-x64-Portable-R22.exe'
+exe = out/EXE
 lock = json.loads((root/'build/lock.json').read_text())
 pinned = next(t['files'] for t in lock['targets'] if t['target']=='windows-amd64')
 manifest = source/'manifest.json'
@@ -42,7 +43,7 @@ if not manifest.is_file():
     raise SystemExit('Build the authenticated pair with scripts/windows-portable-core.py first')
 record = json.loads(manifest.read_text())
 pair = record['easytier']
-patches = root/'patches/upstream-rpc/v2.7.2'
+patches = PATCHES
 meta=json.loads((patches/'provenance.json').read_text())
 if (record['target'] != 'windows-amd64' or pair['commit'] != meta['commit']
         or pair['version'] != meta['version'] or record['build']['features'] != meta['features']
@@ -78,7 +79,9 @@ with tempfile.TemporaryDirectory(dir=cache,prefix='portable-') as tmp:
     # The shell reads resources from the PE before the GUI or tray exists.
     subprocess.run([go,'run','-buildvcs=false','./scripts/windows-icon',work/'app.ico'],
                    cwd=root,check=True)
-    (work/'app.rc').write_text('1 ICON "app.ico"\n',encoding='ascii')
+    resource = (root/'packaging/windows/portable.rc').read_text()
+    (work/'app.rc').write_text(resource.replace('@VERSION@', VERSION)
+                               .replace('@NUMERIC@', VERSION.replace('.', ',')), encoding='ascii')
     subprocess.run([os.environ.get('WINDRES','x86_64-w64-mingw32-windres'),
                     '-i','app.rc','-O','coff','-o','app_windows_amd64.syso'],cwd=work,check=True)
     subprocess.run([go,'vet','-buildvcs=false','-tags=portable','.'],**args)
@@ -94,7 +97,7 @@ with tempfile.TemporaryDirectory(dir=cache,prefix='portable-') as tmp:
         size,offset=struct.unpack_from('<II',ico,6+16*i+8)
         if ico[offset:offset+size] not in image:
             raise SystemExit('Missing embedded Windows icon image')
-    for value in [payload.read_bytes(),digest(manifest).encode(),digest(payload).encode(),b'EasyTierPortable']:
+    for value in [VERSION.encode('utf-16le'), payload.read_bytes(),digest(manifest).encode(),digest(payload).encode(),b'EasyTierPortable']:
         if value not in image:
             raise SystemExit('Embedded component or integrity pin missing')
     os.replace(work/'portable.exe',exe)

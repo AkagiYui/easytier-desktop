@@ -22,11 +22,11 @@ import (
 	"easytier.desktop/internal/platform"
 	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/supervisor"
+	"easytier.desktop/internal/version"
 )
 
 var errStopPersistence = errors.New("stop intent persistence failed")
 
-const ProductVersion = "0.1.0"
 const SecurityWarning = "Core RPC 无本地身份认证；生产连接已阻断，尚未完成操作系统级隔离。"
 
 // Options are provided only by the fixed service entrypoint, never over IPC.
@@ -337,7 +337,7 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		} else {
 			capabilities = append(capabilities, "no_secret_readback")
 		}
-		return ok(map[string]any{"product_version": ProductVersion, "core_version": coreadapter.Version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor, "capabilities": capabilities, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "production_ready": s.tunReady(), "test_no_tun": s.opts.NoTUN, "core_available": s.adapterErr == nil})
+		return ok(map[string]any{"product_version": version.Desktop, "core_version": version.Core, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor, "capabilities": capabilities, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "production_ready": s.tunReady(), "test_no_tun": s.opts.NoTUN, "core_available": s.adapterErr == nil})
 	case "SetPresence":
 		return s.setPresence(r)
 	case "Snapshot":
@@ -355,8 +355,8 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if decode(r.Params, &p) != nil {
 			return bad()
 		}
-		if coreadapter.Version != "2.7.2" && !p.Profile.Features.Empty() {
-			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要 2.7.2 便携版")
+		if !version.Portable && !p.Profile.Features.Empty() {
+			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要便携版")
 		}
 		var keys configstore.FeatureKeys
 		if len(r.Params) > 64<<10 && p.Import == "" {
@@ -441,8 +441,8 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if e != nil {
 			return errResponse(r.ID, e)
 		}
-		if coreadapter.Version != "2.7.2" && !profile.Features.Empty() {
-			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要 2.7.2 便携版")
+		if !version.Portable && !profile.Features.Empty() {
+			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要便携版")
 		}
 		return ok(map[string]any{"profile": profile, "warnings": []string{"预览不会连接网络，密钥留空时沿用导入的密钥。"}})
 	case "SetAutoconnect":
@@ -533,7 +533,7 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		}
 		return ok(map[string]string{"config": cfg})
 	case "Diagnostics":
-		return ok(map[string]any{"product_version": ProductVersion, "core_version": coreadapter.Version, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "snapshot": s.Snapshot(), "profiles_count": len(s.store.List()), "secrets_included": false})
+		return ok(map[string]any{"product_version": version.Desktop, "core_version": version.Core, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "snapshot": s.Snapshot(), "profiles_count": len(s.store.List()), "secrets_included": false})
 	default:
 		return failure(r.ID, "UNKNOWN_METHOD", "此版本不支持该操作")
 	}

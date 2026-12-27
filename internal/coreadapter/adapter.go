@@ -24,6 +24,7 @@ import (
 	"easytier.desktop/internal/domain"
 	"easytier.desktop/internal/platform"
 	"easytier.desktop/internal/supervisor"
+	"easytier.desktop/internal/version"
 )
 
 // TUNPrefix separates portable and installed Windows adapters.
@@ -100,7 +101,7 @@ func (a *Adapter) Verify() error {
 	if m.EasyTier != nil {
 		m = *m.EasyTier
 	}
-	if strings.TrimPrefix(m.Version, "v") != Version {
+	if strings.TrimPrefix(m.Version, "v") != version.Core {
 		return errors.New("fixed upstream version mismatch")
 	}
 	hashes := map[string]string{a.core: m.Core, a.cli: m.CLI}

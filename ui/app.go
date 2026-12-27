@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"easytier.desktop/internal/protocol"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +11,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"easytier.desktop/internal/protocol"
+	"easytier.desktop/internal/version"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	kit "github.com/Cyenoch/mygoui"
@@ -92,7 +94,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R22"
+		title += " " + version.Desktop
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -611,7 +613,7 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R22").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "v"+version.Desktop).FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
@@ -827,8 +829,8 @@ func (a *App) settings(c *ui.Context) {
 			path, detail := portableStorage()
 			kit.Alert(c, kit.AlertOptions{Title: "本机加密保存", Icon: lucide.ShieldCheck(), Status: kit.ColorInfo, Description: detail})
 			a.detail(c, "存储位置", path)
-			a.detail(c, "产品版本", placeholder(a.hello.ProductVersion))
-			a.detail(c, "EasyTier 版本", placeholder(a.hello.CoreVersion))
+			a.detail(c, "桌面端版本", version.Desktop)
+			a.detail(c, "EasyTier 版本", version.Core)
 			status := "等待自检"
 			if a.connected && a.hello.TUNReady && a.hello.RPCAuthenticated {
 				status = "双向认证自检通过"
