@@ -24,6 +24,35 @@ func (a networkView) peerCount() string {
 	return fmt.Sprint(max(a.data.PeersTotal, len(a.data.Peers)))
 }
 
+// Peer links open the complete list for this scope, without a stale text search.
+func (a *App) peerLink(c *ui.Context, scope, label string, content func()) {
+	opts := kit.ButtonOptions{
+		Label: label, Variant: kit.ButtonLink, Tooltip: "查看在线节点", Size: theme.ButtonSmall,
+		Content: content, Align: kit.ButtonAlignStart,
+	}
+	if content == nil {
+		opts.EndIcon = lucide.ChevronRight()
+	}
+	link := kit.Button(c.Key("show-peers-"+scope), opts).Padding(0).MinHeight(18).TextColor(c.Theme().Accent)
+	if link.Clicked() {
+		a.page = "nodes"
+		a.scope = scope
+		a.peerFilter = ""
+	}
+}
+
+func (v networkView) peerMetric(c *ui.Context, count string, size float32) {
+	v.peerLink(c, v.profile.ID, "在线对端 "+count, func() {
+		ui.Column(c).Gap(5).Children(func() {
+			ui.Text(c, "在线对端").FontSize(12).TextColor(c.Theme().TextMuted)
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, count).FontSize(size).Bold()
+				ui.Icon(c, lucide.ChevronRight()).Size(15, 15)
+			})
+		})
+	})
+}
+
 func (app *App) overview(c *ui.Context) {
 	a := app.networkView(c)
 	if a.all {
@@ -123,12 +152,12 @@ func (app *App) overview(c *ui.Context) {
 								m.weight = 1
 							}
 							ui.Column(c).Grow(m.weight).MinWidth(0).Gap(5).Children(func() {
-								ui.Text(c, m.key).FontSize(12).TextColor(t.TextMuted)
-								color := t.Text
 								if m.key == "在线对端" && a.hasSample() {
-									color = t.Accent
+									a.peerMetric(c, m.value, size)
+									return
 								}
-								ui.Text(c, m.value).FontSize(size).Bold().TextColor(color).MaxLines(1).Ellipsis("…").Tooltip(m.value).Selectable()
+								ui.Text(c, m.key).FontSize(12).TextColor(t.TextMuted)
+								ui.Text(c, m.value).FontSize(size).Bold().TextColor(t.Text).MaxLines(1).Ellipsis("…").Tooltip(m.value).Selectable()
 							})
 						}
 					})
@@ -145,7 +174,6 @@ func (app *App) overview(c *ui.Context) {
 	if a.hasSample() {
 		a.overviewStats(c, a.profile.ID)
 	}
-	a.peerPanel(c, true)
 	if ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
 		a.endpoints(c, p)
 	}
@@ -204,7 +232,7 @@ func (p Peer) matches(query string) bool {
 
 func (app *App) nodes(c *ui.Context) {
 	a := app.networkView(c)
-	a.peerPanel(c, false)
+	a.peerPanel(c)
 	if a.connected {
 		if p, ok := a.displayProfile(); ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
 			a.endpoints(c, p)
@@ -212,21 +240,16 @@ func (app *App) nodes(c *ui.Context) {
 	}
 }
 
-func (a networkView) peerPanel(c *ui.Context, preview bool) {
+func (a networkView) peerPanel(c *ui.Context) {
 	t := c.Theme()
 	s := a.data
 	kit.Card(c, kit.CardOptions{}, func() {
 		ui.Row(c).FillWidth().Gap(10).Padding(13, 16).AlignItems(ui.Center).Children(func() {
-			heading := "在线节点"
-			if !preview {
-				if profile, ok := a.displayProfile(); ok && a.connected {
-					heading = profile.Name
-				} else {
-					heading = "对端设备"
-					if a.all {
-						heading = "全部网络"
-					}
-				}
+			heading := "对端设备"
+			if profile, ok := a.displayProfile(); ok && a.connected {
+				heading = profile.Name
+			} else if a.all {
+				heading = "全部网络"
 			}
 			ui.Text(c, heading).FontSize(17).Bold().TextColor(t.Text).Shrink(1).MaxLines(1).Ellipsis("…").Tooltip(heading)
 			kit.Chip(c, kit.ChipOptions{Label: a.peerCount(), Color: kit.ColorAccent, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
@@ -234,12 +257,7 @@ func (a networkView) peerPanel(c *ui.Context, preview bool) {
 				ui.Text(c, "采样 "+logTime(s.SampledAt)).FontSize(12).TextColor(t.TextMuted)
 			}
 			ui.Spacer(c)
-			if preview && len(s.Peers) > 0 && a.hasSample() {
-				if action(c, "show-peers", "查看全部", kit.ButtonGhost, lucide.ArrowRight(), false) {
-					a.peerFilter = ""
-					a.page = "nodes"
-				}
-			} else if a.hasSample() && len(s.Peers) > 0 {
+			if a.hasSample() && len(s.Peers) > 0 {
 				width := float32(248)
 				hint := "搜索设备、IP、ID 或协议"
 				if stacked(c) {
@@ -274,10 +292,7 @@ func (a networkView) peerPanel(c *ui.Context, preview bool) {
 		if s.PeersTruncated {
 			ui.Textf(c, "本次只返回 %d 个节点，共 %d 个。", len(s.Peers), s.PeersTotal).Padding(6, 16).TextColor(t.Warning)
 		}
-		query := ""
-		if !preview {
-			query = strings.ToLower(strings.TrimSpace(a.peerFilter))
-		}
+		query := strings.ToLower(strings.TrimSpace(a.peerFilter))
 		wide := contentWidth(c) >= 840
 		ui.Row(c).FillWidth().Padding(9, 16).Gap(8).Background(t.Background).Children(func() {
 			for _, v := range []struct {
@@ -303,22 +318,17 @@ func (a networkView) peerPanel(c *ui.Context, preview bool) {
 			if query != "" && !p.matches(query) {
 				continue
 			}
-			a.peerRow(c, p, wide, preview)
+			a.peerRow(c, p, wide)
 			shown++
-			if preview && shown >= 5 {
-				break
-			}
 		}
 		if shown == 0 {
 			ui.Text(c, "没有匹配的节点").Padding(16).TextColor(t.TextMuted)
 		}
-		if preview && len(s.Peers) > shown {
-			ui.Textf(c, "另有 %d 个节点，可在“在线节点”中搜索。", max(len(s.Peers), s.PeersTotal)-shown).FontSize(12).Padding(8, 16).TextColor(t.TextMuted)
-		}
+
 	})
 }
 
-func (a *App) peerRow(c *ui.Context, p Peer, wide, preview bool) {
+func (a *App) peerRow(c *ui.Context, p Peer, wide bool) {
 	t := c.Theme()
 	route := routeLabel(p.Route)
 	routeColor := t.Accent
@@ -385,7 +395,7 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide, preview bool) {
 				}
 			})
 		}
-		if !wide && !preview {
+		if !wide {
 			ui.Text(c, "NAT  "+placeholder(p.NAT)+"    ·    版本  "+placeholder(p.Version)).FontSize(11).MaxLines(1).Ellipsis("…").TextColor(t.TextMuted)
 		}
 	})

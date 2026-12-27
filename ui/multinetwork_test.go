@@ -102,6 +102,21 @@ func TestMultiOverview(t *testing.T) {
 				t.Fatal(width, "missing", label)
 			}
 		}
+		if tt.HasText("office-nas") || tt.HasText("living-room") || tt.HasText("设备 / Peer ID") {
+			t.Fatal("peer table still present")
+		}
+		for _, link := range []struct{ label, scope string }{{"在线对端 7", ""}, {"1 个对端", "home"}} {
+			if err := tt.Click(link.label); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.page != "nodes" || a.scope != link.scope || !tt.HasText("living-room") || tt.HasText("office-nas") != (link.scope == "") {
+				t.Fatal("incorrect overview link", link, width)
+			}
+			a.page = "overview"
+			a.scope = ""
+			tt.Frame()
+		}
 		if !strings.Contains(a.trayStatus(), "在线对端 7") {
 			t.Fatal(a.trayStatus())
 		}
@@ -109,11 +124,17 @@ func TestMultiOverview(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if a.scope != "home" || tt.HasText("office-nas") || !tt.HasText("living-room") || !tt.HasText("150 KB/s") {
+		if a.scope != "home" || tt.HasText("office-nas") || tt.HasText("living-room") || !tt.HasText("150 KB/s") {
 			t.Fatal(width, "wrong scope", a.scope)
 		}
-		a.page = "nodes"
+		a.peerFilter = "stale"
+		if err := tt.Click("在线对端"); err != nil {
+			t.Fatal(err)
+		}
 		tt.Frame()
+		if a.page != "nodes" || a.scope != "home" || a.peerFilter != "" {
+			t.Fatal("lost peer link scope", width, a.scope)
+		}
 		if !tt.HasText("living-room") || tt.HasText("office-nas") {
 			t.Fatal("node scope lost")
 		}
@@ -142,7 +163,7 @@ func TestMultiOverview(t *testing.T) {
 		a.stats.track(a.snapshot)
 		a.page = "overview"
 		tt.Frame()
-		if tt.HasText("全部网络") || tt.HasText("office-nas") || !tt.HasText("living-room") || len(a.stats.histories["home"].samples) != 50 || a.stats.histories["test"] != nil {
+		if tt.HasText("全部网络") || tt.HasText("office-nas") || tt.HasText("living-room") || len(a.stats.histories["home"].samples) != 50 || a.stats.histories["test"] != nil {
 			t.Fatal("network history not independent")
 		}
 	}

@@ -46,16 +46,24 @@ func TestPeerViews(t *testing.T) {
 	for _, width := range []int{1180, 900} {
 		a := peerExample()
 		tt := ui.NewTester(a.view, width, 820)
-		for _, value := range []string{"office-nas", "10.126.0.2", "3.25 ms", "中继", "直连", "UDP", "TCP", "0.0%", "10.126.0.1/24"} {
+		if tt.HasText("office-nas") || tt.HasText("查看全部") || !tt.HasText("10.126.0.1/24") {
+			t.Fatal("overview should only summarize peers")
+		}
+		a.peerFilter = "stale"
+		if err := tt.Click("在线对端"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.page != "nodes" || a.peerFilter != "" {
+			t.Fatal("peer link failed")
+		}
+		for _, value := range []string{"office-nas", "10.126.0.2", "3.25 ms", "中继", "直连", "UDP", "TCP", "0.0%"} {
 			if !tt.HasText(value) {
 				t.Errorf("width %d missing %s: %v", width, value, tt.Texts())
 			}
 		}
 		if err := tt.Click("10.126.0.2"); err != nil || tt.Clipboard() != "10.126.0.2" {
 			t.Errorf("copy: %v %q", err, tt.Clipboard())
-		}
-		if err := tt.Click("查看全部"); err != nil {
-			t.Fatal(err)
 		}
 		if !tt.HasText("dev-ubuntu") {
 			t.Fatal("last peer missing")
@@ -179,6 +187,13 @@ func TestConfiguredPeersAreNotOnline(t *testing.T) {
 	tt := ui.NewTester(a.view, 900, 600)
 	if (networkView{App: a, data: a.state("test")}).peerCount() != "0" || !tt.HasText("等待对端") || !tt.HasText(a.profiles[0].Peers[0]) {
 		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("在线对端"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.page != "nodes" || !tt.HasText("尚未发现其他设备") {
+		t.Fatal("missing empty peer list")
 	}
 	a.snapshot.Networks["test"].SampledAt = ""
 	tt.Frame()

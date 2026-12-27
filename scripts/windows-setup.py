@@ -8,8 +8,8 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R18.exe'
-out = root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R18.exe'
+src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R19.exe'
+out = root / 'artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Setup-R19.exe'
 out.parent.mkdir(parents=True, exist_ok=True)
 seven = shutil.which('7zz') or shutil.which('7z')
 if not seven or not src.is_file():

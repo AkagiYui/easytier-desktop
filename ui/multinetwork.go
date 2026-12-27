@@ -98,7 +98,6 @@ func (a *App) networkView(c *ui.Context) networkView {
 func aggregate(s Snapshot, ps []Profile) NetworkState {
 	var total NetworkState
 	var latest time.Time
-	var groups [][]Peer
 	for _, p := range ps {
 		n := s.Networks[p.ID]
 		if n == nil || n.ObservedState != "Running" {
@@ -118,23 +117,9 @@ func aggregate(s Snapshot, ps []Profile) NetworkState {
 		total.PeersTruncated = total.PeersTruncated || n.PeersTruncated
 		total.Traffic.RX += n.Traffic.RX
 		total.Traffic.TX += n.Traffic.TX
-		group := make([]Peer, 0, len(n.Peers))
 		for _, peer := range n.Peers {
 			peer.networkID, peer.networkName = p.ID, p.Name
-			group = append(group, peer)
-		}
-		groups = append(groups, group)
-	}
-	// Show a peer from each network before a large network fills the preview.
-	for row := 0; ; row++ {
-		before := len(total.Peers)
-		for _, g := range groups {
-			if row < len(g) {
-				total.Peers = append(total.Peers, g[row])
-			}
-		}
-		if before == len(total.Peers) {
-			break
+			total.Peers = append(total.Peers, peer)
 		}
 	}
 	return total
@@ -163,11 +148,14 @@ func (v networkView) allOverview(c *ui.Context) {
 			row.Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 					ui.Text(c, p.Name).FontSize(15).Bold().MaxLines(1).Ellipsis("…").Tooltip(p.Name)
-					info := stateLabel(n.ObservedState)
 					if n.ObservedState == "Running" && n.SampledAt != "" {
-						info = fmt.Sprintf("%s   ·   %d 个对端", placeholder(n.Node.IPv4), max(n.PeersTotal, len(n.Peers)))
+						ui.Row(c).Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Text(c, placeholder(n.Node.IPv4)).FontSize(12).TextColor(t.TextMuted).Selectable()
+							v.peerLink(c, p.ID, fmt.Sprintf("%d 个对端", max(n.PeersTotal, len(n.Peers))), nil)
+						})
+					} else {
+						ui.Text(c, stateLabel(n.ObservedState)).FontSize(12).TextColor(t.TextMuted)
 					}
-					ui.Text(c, info).FontSize(12).TextColor(t.TextMuted).Selectable()
 					if n.LastError != "" {
 						ui.Text(c, n.LastError).FontSize(12).TextColor(t.Danger)
 					}
@@ -189,8 +177,9 @@ func (v networkView) allOverview(c *ui.Context) {
 			})
 		}
 		if v.hasSample() {
-			ui.Row(c).FillWidth().Wrap().Gap(14).Padding(11, 16).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-				for _, label := range []string{"在线对端 " + v.peerCount(), "累计接收 " + byteLabel(v.data.Traffic.RX), "累计发送 " + byteLabel(v.data.Traffic.TX)} {
+			ui.Row(c).FillWidth().Wrap().Gap(14).AlignItems(ui.Center).Padding(10, 16).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+				v.peerLink(c, "", "在线对端 "+v.peerCount(), nil)
+				for _, label := range []string{"累计接收 " + byteLabel(v.data.Traffic.RX), "累计发送 " + byteLabel(v.data.Traffic.TX)} {
 					ui.Text(c, label).FontSize(13).Bold()
 				}
 			})
@@ -199,5 +188,4 @@ func (v networkView) allOverview(c *ui.Context) {
 	if v.hasSample() {
 		v.overviewStats(c, "")
 	}
-	v.peerPanel(c, true)
 }

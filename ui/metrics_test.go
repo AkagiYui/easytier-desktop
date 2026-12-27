@@ -127,10 +127,10 @@ func TestStatisticsViews(t *testing.T) {
 			}
 		}
 		save()
-		if a.page != "overview" || tt.HasText("统计图表") || !tt.HasText("网络统计") || !tt.HasText("office-nas") {
-			t.Fatal("expected charts on overview with peers and no standalone navigation", tt.Texts())
+		if a.page != "overview" || tt.HasText("统计图表") || !tt.HasText("网络统计") || tt.HasText("office-nas") {
+			t.Fatal("expected charts without a peer table or standalone navigation", tt.Texts())
 		}
-		for _, label := range []string{"收发速率", "节点数量", "在线节点", "节点延迟", "节点丢包率", "直连", "平均"} {
+		for _, label := range []string{"收发速率", "节点数量", "在线对端", "节点延迟", "节点丢包率", "直连", "平均"} {
 			if !tt.HasText(label) {
 				t.Fatal(tc.width, label, tt.Texts())
 			}
@@ -161,7 +161,7 @@ func TestStatisticsViews(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if tt.HasText("节点延迟") || !tt.HasText("展开图表") || !tt.HasText("office-nas") || !tt.HasText("KB/s") {
+		if tt.HasText("节点延迟") || !tt.HasText("展开图表") || tt.HasText("office-nas") || !tt.HasText("KB/s") {
 			t.Fatal("folding failed", tt.Texts())
 		}
 		if err := tt.Click("展开图表"); err != nil {

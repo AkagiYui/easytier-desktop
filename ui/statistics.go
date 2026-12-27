@@ -99,7 +99,7 @@ func (p plotSpec) legend(c *ui.Context) {
 	})
 }
 
-// The overview owns the charts and keeps the peer list accessible when folded.
+// Folding the overview charts keeps the latest transfer rates visible.
 func (a *App) overviewStats(c *ui.Context, id string) {
 	s := &a.stats
 	history := s.histories[id]
