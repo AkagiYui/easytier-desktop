@@ -6,8 +6,12 @@ on:
         description: Apple Silicon runner
         type: choice
         required: true
-        default: macos-26
-        options: [macos-26, macos-15]
+        default: mac-mini
+        options: [mac-mini, macos-26, macos-15]
+      publish:
+        description: Publish a new release after both builds pass
+        type: boolean
+        default: false
   push:
     tags: ['v*-r*']
 
@@ -47,6 +51,8 @@ jobs:
 
   build:
     name: Build ${{ matrix.platform }} on ${{ matrix.host }}
+    # Only trusted main dispatches and release tags can use the ephemeral Mac.
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: scan
     timeout-minutes: 75
     strategy:
@@ -59,7 +65,7 @@ jobs:
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
             asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe
-          - host: ${{ inputs.macos_runner || 'macos-26' }}
+          - host: ${{ inputs.macos_runner || 'mac-mini' }}
             platform: macos
             target: aarch64-apple-darwin
             protoc: osx-aarch_64
@@ -67,6 +73,17 @@ jobs:
             asset: artifacts/macos/EasyTier-Desktop-0.1.0-macOS-arm64-R13.zip
     runs-on: ${{ matrix.host }}
     steps:
+      - name: Verify self-hosted Apple Silicon runner
+        if: matrix.host == 'mac-mini'
+        env:
+          ACTUAL: ${{ runner.environment }}
+        run: |
+          set -eu
+          test "$ACTUAL" = self-hosted
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          sw_vers
+          xcodebuild -version
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -79,7 +96,12 @@ jobs:
           python-version: '3.13'
       - name: Install build tools
         run: |
+          if [[ "$RUNNER_OS" == macOS && -x /opt/homebrew/opt/rustup/bin/rustup ]]; then
+            export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+          fi
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
+          # Some Mac images have a standalone cargo ahead of rustup's shims.
+          dirname "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" cargo)" >> "$GITHUB_PATH"
           mkdir -p .test-state
           curl -fsSL --retry 4 https://github.com/protocolbuffers/protobuf/releases/download/v32.1/protoc-32.1-${{ matrix.protoc }}.zip -o .test-state/protoc.zip
           echo "${{ matrix.digest }}  .test-state/protoc.zip" | shasum -a 256 -c -
@@ -122,7 +144,7 @@ jobs:
   release:
     needs: build
     concurrency: publish-portable-release
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/tags/v0.1.0-r13'
+    if: (github.ref == 'refs/heads/main' && inputs.publish) || (github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0-r13')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
