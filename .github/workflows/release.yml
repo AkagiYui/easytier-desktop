@@ -6,8 +6,8 @@ on:
         description: Apple Silicon runner
         type: choice
         required: true
-        default: mac-mini
-        options: [mac-mini, macos-26, macos-15]
+        default: macos-26
+        options: [macos-26, macos-15, mac-mini]
       publish:
         description: Publish a new release after both builds pass
         type: boolean
@@ -51,7 +51,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.platform }} on ${{ matrix.host }}
-    # Only trusted main dispatches and release tags can use the ephemeral Mac.
+    # The ephemeral Mac is available only for manual builds on main.
     if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     needs: scan
     timeout-minutes: 75
@@ -65,7 +65,7 @@ jobs:
             protoc: linux-x86_64
             digest: e9c129c176bb7df02546c4cd6185126ca53c89e7d2f09511e209319704b5dd7e
             asset: artifacts/portable/EasyTier-Desktop-0.1.0-Windows-x64-Portable-R13.exe
-          - host: ${{ inputs.macos_runner || 'mac-mini' }}
+          - host: ${{ inputs.macos_runner || 'macos-26' }}
             platform: macos
             target: aarch64-apple-darwin
             protoc: osx-aarch_64
