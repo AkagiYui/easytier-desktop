@@ -11,7 +11,7 @@ import (
 
 // TestStalePeersAreNotShownAsOnline protects the evidence-backed connection view.
 func TestStalePeersAreNotShownAsOnline(t *testing.T) {
-	a := &App{page: "nodes", theme: ui.LightTheme(), snapshot: Snapshot{Peers: []Peer{{Hostname: "stale-peer-secret-marker"}}}}
+	a := &App{page: "nodes", theme: ui.LightTheme(), profiles: []Profile{{ID: "test"}}, snapshot: Snapshot{Networks: map[string]*NetworkState{"test": {ObservedState: "Running", Peers: []Peer{{Hostname: "stale-peer-secret-marker"}}}}}}
 	tt := ui.NewTester(a.view, 1180, 820)
 	if tt.HasText("stale-peer-secret-marker") {
 		t.Fatal("disconnected view presented stale peer as online")
@@ -41,10 +41,10 @@ func TestProfileNavigationDoesNotRecoverSecret(t *testing.T) {
 // TestSnapshotEmptyTimestamp decodes the stopped service's actual wire shape.
 func TestSnapshotEmptyTimestamp(t *testing.T) {
 	var s Snapshot
-	if err := json.Unmarshal([]byte(`{"observed_state":"Stopped","sampled_at":"","logs":[{"time":"2026-11-15T11:00:00Z","level":"info","message":"stopped"}]}`), &s); err != nil {
+	if err := json.Unmarshal([]byte(`{"networks":{"test":{"observed_state":"Stopped","sampled_at":""}},"logs":[{"time":"2026-11-15T11:00:00Z","level":"info","message":"stopped"}]}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if s.ObservedState != "Stopped" || len(s.Logs) != 1 {
+	if s.Networks["test"].ObservedState != "Stopped" || len(s.Logs) != 1 {
 		t.Fatal("wire snapshot lost fields")
 	}
 }
@@ -83,7 +83,7 @@ func TestSaveExplainsDHCPConflict(t *testing.T) {
 
 func TestPortableReopenEditor(t *testing.T) {
 	a := peerExample()
-	a.snapshot = Snapshot{ObservedState: "Stopped"}
+	a.snapshot = Snapshot{}
 	a.profiles[0].HasSecret = true
 	a.profiles[0].IPv4 = "10.144.50.1"
 	tt := ui.NewTester(a.view, 1180, 820)

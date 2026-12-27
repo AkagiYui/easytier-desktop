@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"easytier.desktop/internal/protocol"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,8 @@ import (
 
 // App owns view state only; its fields are mutated on the window thread.
 type App struct {
+	scope                                     string
+	trayNetworks                              string
 	stats                                     statistics
 	features                                  featureDraft
 	featureTab                                int
@@ -56,7 +59,6 @@ type App struct {
 	notice, problem                           string
 	connectionProblem                         string
 	lastContact                               time.Time
-	operation                                 Operation
 	editing                                   bool
 	draft                                     Profile
 	services                                  servicesDraft
@@ -89,7 +91,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R16"
+		title += " · 便携版 R17"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -137,13 +139,12 @@ func (a *App) refresh() {
 	defer cancel()
 	var hello Hello
 	var snap Snapshot
-	var operation Operation
-	var operationErr error
+
 	var profiles struct {
 		Profiles []Profile `json:"profiles"`
 	}
 	err := a.client.Call(ctx, "Hello", struct{}{}, &hello)
-	if err == nil && hello.Major != 1 {
+	if err == nil && hello.Major != protocol.Major {
 		err = errors.New("客户端与系统服务版本不兼容，请使用完整安装包更新")
 	}
 	if err == nil {
@@ -151,9 +152,6 @@ func (a *App) refresh() {
 	}
 	if err == nil {
 		err = a.client.Call(ctx, "ListProfiles", struct{}{}, &profiles)
-	}
-	if err == nil && snap.OperationID != "" {
-		operationErr = a.client.Call(ctx, "GetOperation", map[string]string{"operation_id": snap.OperationID}, &operation)
 	}
 	if a.ctx.Err() != nil {
 		return
@@ -163,7 +161,9 @@ func (a *App) refresh() {
 		a.connected = err == nil
 		a.connectionStatus = connectionKind(err)
 		if err != nil {
-			a.stats.history.missed = true
+			for _, h := range a.stats.histories {
+				h.missed = true
+			}
 			a.connectionProblem = friendlyError(err)
 			if a.launchFailure != "" {
 				a.connectionProblem = a.launchFailure
@@ -173,17 +173,10 @@ func (a *App) refresh() {
 		a.connectionProblem = ""
 		a.hello = hello
 		a.snapshot = snap
-		a.stats.history.record(snap)
-		if snap.OperationID == "" {
-			a.operation = Operation{}
-		} else if operationErr == nil {
-			a.acceptOperation(operation)
-		} else {
-			a.operation = Operation{ID: snap.OperationID}
-		}
+		a.stats.track(snap)
 		a.profiles = profiles.Profiles
 		a.lastContact = time.Now()
-		if a.selected == "" && len(a.profiles) > 0 {
+		if _, exists := a.current(); !exists && len(a.profiles) > 0 {
 			a.selected = a.profiles[0].ID
 		}
 	})
@@ -205,6 +198,9 @@ func friendlyError(err error) string {
 		return "请保存并重新连接当前网络，再导出客户端配置。"
 	case strings.Contains(s, "PORTAL_PENDING"):
 		return "客户端尚未就绪，请稍后重试并检查门户监听和客户端地址。"
+	case strings.Contains(s, "NETWORK_RESOURCE_BUSY"):
+		_, reason, _ := strings.Cut(s, "NETWORK_RESOURCE_BUSY: ")
+		return reason
 	case strings.Contains(s, "REVISION") || strings.Contains(s, "CONFLICT"):
 		return "配置已被其他操作修改。请重新打开编辑器后再保存。"
 	case strings.Contains(s, "STORAGE_ERROR"):
@@ -359,17 +355,12 @@ func (a *App) lifecycle(method string, p Profile) {
 		Expected  uint64 `json:"expected_revision"`
 	}{p.ID, p.Revision})
 	if method == "StopNetwork" {
-		params = struct{}{}
+		params = map[string]string{"profile_id": p.ID}
 	}
-	a.call(method, params, func(raw json.RawMessage) {
-		var r struct {
-			ID string `json:"operation_id"`
-		}
-		_ = json.Unmarshal(raw, &r)
-		a.operation = Operation{ID: r.ID, Method: method, Status: "Running"}
-		a.notice = operationSubmittedNotice
+	a.call(method, params, func(json.RawMessage) {
 		if (method == "StartNetwork" || method == "RestartNetwork") && a.page == "networks" && !a.editing {
 			a.page = "overview"
+			a.scope = ""
 			a.peerFilter = ""
 		}
 	})
@@ -513,16 +504,25 @@ func (a *App) view(c *ui.Context) {
 				if a.problem != "" {
 					a.banner(c, "需要处理", a.problem, kit.ColorDanger)
 				}
-				if a.notice != "" && a.notice != operationSubmittedNotice {
+				if a.notice != "" {
 					a.banner(c, "操作提示", a.notice, kit.ColorSuccess)
 				}
-				if a.operation.ID != "" && !strings.EqualFold(a.operation.Status, "succeeded") {
-					title, body := operationPresentation(a.operation)
+				for _, p := range a.profiles {
+					op := a.snapshot.Operations[p.ID]
+					if !a.connected || op.ID == "" || strings.EqualFold(op.Status, "succeeded") {
+						continue
+					}
+					title, body := operationPresentation(op)
+					title = p.Name + " · " + title
 					if a.portable {
 						body = strings.ReplaceAll(body, "系统服务", "临时网络进程")
 						body = strings.ReplaceAll(body, "关闭窗口不会取消已提交的操作。", "测试期间请保持窗口打开。")
 					}
-					a.banner(c, title, body, kit.ColorSuccess)
+					color := kit.ColorSuccess
+					if op.Status == "Failed" || op.Status == "Interrupted" {
+						color = kit.ColorWarning
+					}
+					a.banner(c, title, body, color)
 				}
 				if a.test {
 					a.banner(c, "隔离验证构建", "此窗口连接 no-TUN 测试 Helper；不会创建虚拟网卡，不代表系统服务或真实 VPN 验收。", kit.ColorWarning)
@@ -597,7 +597,7 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R16").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R17").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
@@ -667,7 +667,7 @@ func (a *App) networks(c *ui.Context) {
 			if stacked(c) {
 				ui.Text(c, "网络配置").FontSize(16).Bold()
 			} else {
-				section(c, "保存配置，按需连接", "可以保存多个网络，同一时刻只运行一个。")
+				section(c, "保存配置，按需连接", "可同时连接多个网络。请为各网络使用不同的监听端口和网段。")
 			}
 		})
 		if action(c, "import-file", "导入 TOML", kit.ButtonOutline, lucide.FileInput(), !a.connected || a.busy) {
@@ -686,6 +686,8 @@ func (a *App) networks(c *ui.Context) {
 	}
 	for _, p := range a.profiles {
 		p := p
+		state := a.state(p.ID).ObservedState
+		active := isActive(state)
 		card(c, func() {
 			ui.Row(c).FillWidth().Gap(12).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
@@ -694,11 +696,11 @@ func (a *App) networks(c *ui.Context) {
 					ui.Text(c, info).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(info)
 				})
 				tag := "已保存"
-				if p.ID == a.snapshot.ActiveProfileID {
-					tag = stateLabel(a.snapshot.ObservedState)
+				if state != "Stopped" {
+					tag = stateLabel(state)
 				}
 				chipColor := kit.ColorDefault
-				if p.ID == a.snapshot.ActiveProfileID && a.snapshot.ObservedState == "Running" {
+				if state == "Running" {
 					chipColor = kit.ColorSuccess
 				}
 				kit.Chip(c, kit.ChipOptions{Label: tag, Color: chipColor, Variant: kit.ChipSoft})
@@ -709,6 +711,9 @@ func (a *App) networks(c *ui.Context) {
 					a.selected = p.ID
 				}
 			})
+			if problem := a.state(p.ID).LastError; problem != "" {
+				ui.Text(c, problem).FontSize(13).TextColor(c.Theme().Danger)
+			}
 			if p.SOCKS5Port != 0 || len(p.Forwards) > 0 {
 				desc := ""
 				if p.SOCKS5Port != 0 {
@@ -723,18 +728,16 @@ func (a *App) networks(c *ui.Context) {
 				ui.Text(c, "连接时共享子网  "+strings.Join(p.ProxyNetworks, "、")).FontSize(13).TextColor(c.Theme().TextMuted)
 			}
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-				state := a.snapshot.ObservedState
-				active := state != "" && state != "Stopped" && state != "Failed"
-				if active && a.snapshot.ActiveProfileID == p.ID {
+				if active {
 					if action(c, "stop-"+p.ID, "断开网络", kit.ButtonDestructiveOutline, lucide.PowerOff(), !a.connected || a.busy || state == "Stopping") {
 						a.lifecycle("StopNetwork", p)
 					}
-				} else if action(c, "connect-"+p.ID, "连接", kit.ButtonPrimary, lucide.Power(), !a.connected || a.busy || active) {
+				} else if action(c, "connect-"+p.ID, "连接", kit.ButtonPrimary, lucide.Power(), !a.connected || a.busy) {
 					a.confirmDelete = false
 					a.selected = p.ID
 					a.lifecycle("StartNetwork", p)
 				}
-				if action(c, "restart-"+p.ID, "应用并重启", kit.ButtonOutline, lucide.RotateCw(), !a.connected || a.busy || state != "Running" || a.snapshot.ActiveProfileID != p.ID) {
+				if action(c, "restart-"+p.ID, "应用并重启", kit.ButtonOutline, lucide.RotateCw(), !a.connected || a.busy || state != "Running") {
 					a.lifecycle("RestartNetwork", p)
 				}
 				if action(c, "edit-"+p.ID, "编辑配置", kit.ButtonOutline, lucide.Pencil(), !a.connected || a.busy) {
@@ -749,7 +752,7 @@ func (a *App) networks(c *ui.Context) {
 				if contentWidth(c) >= 730 {
 					ui.Textf(c, "修订 %d", p.Revision).FontSize(11).TextColor(c.Theme().TextMuted)
 				}
-				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || a.snapshot.ActiveProfileID == p.ID) {
+				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || active) {
 					a.selected = p.ID
 					a.confirmDelete = true
 				}
@@ -790,6 +793,9 @@ func (a *App) logs(c *ui.Context) {
 		}
 		for i := len(a.snapshot.Logs) - 1; i >= 0; i-- {
 			v := a.snapshot.Logs[i]
+			if name := a.profileName(v.ProfileID); name != "" {
+				v.Message = "[" + name + "] " + v.Message
+			}
 			if a.logFilter != "" && !strings.Contains(strings.ToLower(v.Message), strings.ToLower(a.logFilter)) {
 				continue
 			}

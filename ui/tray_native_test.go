@@ -23,7 +23,7 @@ type trayTestClient struct {
 func (client *trayTestClient) Call(ctx context.Context, method string, params, out any) error {
 	switch method {
 	case "Hello":
-		out.(*Hello).Major = 1
+		out.(*Hello).Major = 2
 	case "Snapshot":
 		*out.(*Snapshot) = peerExample().snapshot
 	case "SaveProfile":

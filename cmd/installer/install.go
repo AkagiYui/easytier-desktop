@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"easytier.desktop/internal/ipc"
 	"easytier.desktop/internal/platform"
+	"easytier.desktop/internal/protocol"
 	"easytier.desktop/internal/supervisor"
 	"easytier.desktop/internal/update"
 	"encoding/hex"
@@ -350,7 +351,7 @@ func health() error {
 			if personalKey() != nil && (!h.Authenticated || h.NoTUN || !h.Ready) {
 				return errors.New("Windows 服务未通过 Core、CLI、Wintun 文件校验或本地 RPC 认证自检")
 			}
-			if h.Major != 1 || h.Product != m.Product || h.Core != m.Core.Version || !h.Available || !h.Ready {
+			if h.Major != protocol.Major || h.Product != m.Product || h.Core != m.Core.Version || !h.Available || !h.Ready {
 				return errors.New("Helper health rejected: product/protocol/Core/security mismatch")
 			}
 			return nil

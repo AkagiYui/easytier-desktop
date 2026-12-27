@@ -35,9 +35,9 @@ func selfTest() error {
 	if err != nil {
 		return err
 	}
-	_, subnet, _ := net.ParseCIDR("10.174.8.0/24")
+	_, subnet, _ := net.ParseCIDR("10.174.8.0/23")
 	for _, nic := range nics {
-		if strings.EqualFold(nic.Name, coreadapter.TUNName) {
+		if strings.HasPrefix(nic.Name, coreadapter.TUNPrefix+"-") {
 			return errors.New("test adapter already exists")
 		}
 		addrs, err := nic.Addrs()
@@ -57,8 +57,18 @@ func selfTest() error {
 	addr := l.Addr().String()
 	var data [34]byte
 	binary.BigEndian.PutUint16(data[:], uint16(l.Addr().(*net.TCPAddr).Port))
-	l.Close()
 	rand.Read(data[2:])
+	second, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		l.Close()
+		return err
+	}
+	otherAddr := second.Addr().String()
+	var other [34]byte
+	binary.BigEndian.PutUint16(other[:], uint16(second.Addr().(*net.TCPAddr).Port))
+	rand.Read(other[2:])
+	second.Close()
+	l.Close()
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	exe, err := os.Executable()
@@ -66,7 +76,7 @@ func selfTest() error {
 		return err
 	}
 	cmd := exec.Command(exe, "--self-test", strconv.Itoa(os.Getpid()), hex.EncodeToString(nonce[:]))
-	cmd.Stdin = bytes.NewReader(data[:])
+	cmd.Stdin = bytes.NewReader(append(data[:], other[:]...))
 	cmd.Stderr = os.Stderr
 	if err = cmd.Start(); err != nil {
 		return err
@@ -160,13 +170,27 @@ func selfTest() error {
 	if err = client.Call(ctx, "StartNetwork", map[string]any{"profile_id": saved.Profile.ID, "expected_revision": saved.Profile.Revision}, nil); err != nil {
 		return err
 	}
+	var extra struct{ Profile domain.Profile }
+	extraProfile := domain.Profile{SecureMode: true, Name: "second-test", Hostname: "second-test", NetworkName: hex.EncodeToString(other[2:18]), IPv4: "10.174.9.1/24", Listeners: []string{"tcp://" + otherAddr}}
+	if err = client.Call(ctx, "SaveProfile", map[string]any{"profile": extraProfile, "secret": hex.EncodeToString(other[18:])}, &extra); err != nil {
+		return err
+	}
+	otherTarget := map[string]any{"profile_id": extra.Profile.ID, "expected_revision": extra.Profile.Revision}
+	if err = client.Call(ctx, "StartNetwork", otherTarget, nil); err != nil {
+		return err
+	}
+	var firstInstance, secondInstance string
 	stopping, transferred := false, false
 	last := ""
 	for ctx.Err() == nil {
 		// Decode the same public data the desktop renders.
-		var s desktop.Snapshot
-		if err = client.Call(ctx, "Snapshot", struct{}{}, &s); err != nil {
+		var snap desktop.Snapshot
+		if err = client.Call(ctx, "Snapshot", struct{}{}, &snap); err != nil {
 			return err
+		}
+		s := snap.Networks[got.ID]
+		if s == nil {
+			return errors.New("missing test network")
 		}
 		if s.ObservedState != last {
 			fmt.Println(s.ObservedState, s.Node.IPv4)
@@ -175,13 +199,61 @@ func selfTest() error {
 		if last == "Failed" {
 			return errors.New(s.LastError)
 		}
+		otherState := snap.Networks[extra.Profile.ID]
+		if otherState == nil {
+			return errors.New("missing second network")
+		}
+		if otherState.ObservedState == "Failed" {
+			return errors.New(otherState.LastError)
+		}
 		if stopping && last == "Stopped" {
-			return nil
+			if otherState.ObservedState == "Stopped" {
+				return nil
+			}
+			if otherState.ObservedState == "Running" {
+				if err = checkTransfer(ctx, "10.174.9."); err != nil {
+					return fmt.Errorf("surviving network: %w", err)
+				}
+				fmt.Println("PASS second tunnel transfers after first stopped")
+				if err = client.Call(ctx, "StopNetwork", map[string]string{"profile_id": extra.Profile.ID}, nil); err != nil {
+					return err
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+			continue
+		}
+		if otherState.ObservedState != "Running" || len(otherState.Peers) != 1 || otherState.Peers[0].IPv4 != "10.174.9.2" {
+			time.Sleep(200 * time.Millisecond)
+			continue
 		}
 		if !stopping && last == "Running" && strings.Split(s.Node.IPv4, "/")[0] == strings.Split(p.IPv4, "/")[0] {
 			for _, peer := range s.Peers {
 				if peer.Hostname == "companion" && peer.IPv4 == "10.174.8.2" {
+					if secondInstance == "" {
+						if s.Node.InstanceID == "" || otherState.Node.InstanceID == "" || s.Node.InstanceID == otherState.Node.InstanceID {
+							return errors.New("network identity collision")
+						}
+						if err = checkTransfer(ctx, "10.174.9."); err != nil {
+							return fmt.Errorf("second tunnel: %w", err)
+						}
+						if err = checkTransfer(ctx, "10.174.8."); err != nil {
+							return fmt.Errorf("first tunnel: %w", err)
+						}
+						fmt.Println("PASS concurrent Wintun adapters and isolated peer traffic")
+						firstInstance, secondInstance = s.Node.InstanceID, otherState.Node.InstanceID
+						if err = client.Call(ctx, "RestartNetwork", otherTarget, nil); err != nil {
+							return err
+						}
+						break
+					}
+					if secondInstance == otherState.Node.InstanceID {
+						break
+					}
+					if firstInstance != s.Node.InstanceID {
+						return errors.New("restart affected unrelated tunnel")
+					}
 					if !transferred {
+						fmt.Println("PASS restart second independently")
 						if s.PeersTotal != 1 || s.SampledAt == "" || peer.ID == "" || peer.Route != "p2p" || !strings.Contains(strings.ToLower(peer.Protocol), "tcp") || !peer.LatencyKnown || peer.Loss == "" || peer.Version == "" {
 							return errors.New("incomplete desktop peer sample")
 						}
@@ -194,10 +266,10 @@ func selfTest() error {
 						if err = client.Call(ctx, "Snapshot", struct{}{}, &bg); err != nil {
 							return err
 						}
-						if bg.ObservedState != "Running" || bg.SamplingIntervalSeconds != 10 {
+						if bg.Networks[got.ID] == nil || bg.Networks[got.ID].ObservedState != "Running" || bg.SamplingIntervalSeconds != 10 {
 							return errors.New("background connection lost")
 						}
-						if err = checkTransfer(ctx); err != nil {
+						if err = checkTransfer(ctx, "10.174.8."); err != nil {
 							return fmt.Errorf("tunnel transfer: %w", err)
 						}
 						fmt.Println("PASS TCP payload round trip via Wintun in background")
@@ -211,7 +283,7 @@ func selfTest() error {
 						transferred = true
 						break
 					}
-					if s.SamplingIntervalSeconds != 2 || s.Traffic.RX == 0 || s.Traffic.TX == 0 {
+					if snap.SamplingIntervalSeconds != 2 || s.Traffic.RX == 0 || s.Traffic.TX == 0 {
 						break
 					}
 					fmt.Println("PASS traffic rx", s.Traffic.RX, "tx", s.Traffic.TX)
@@ -223,7 +295,7 @@ func selfTest() error {
 						return errors.New("portal profile mismatch")
 					}
 					fmt.Println("PASS authenticated WireGuard client export with ACL and 3 worker threads")
-					if err = client.Call(ctx, "StopNetwork", struct{}{}, nil); err != nil {
+					if err = client.Call(ctx, "StopNetwork", map[string]string{"profile_id": got.ID}, nil); err != nil {
 						return err
 					}
 					stopping = true
@@ -236,14 +308,14 @@ func selfTest() error {
 	return ctx.Err()
 }
 
-func startTestPeer(ctx context.Context, root string) (*coreadapter.Process, error) {
+func startTestPeer(ctx context.Context, root, prefix string) (*coreadapter.Process, error) {
 	// Ephemeral network credentials travel only over the inherited stdin pipe.
 	var data [34]byte
 	if _, err := io.ReadFull(os.Stdin, data[:]); err != nil {
 		return nil, err
 	}
 	endpoint := fmt.Sprintf("tcp://127.0.0.1:%d", binary.BigEndian.Uint16(data[:]))
-	p := domain.Profile{SecureMode: true, Name: "companion", Flags: domain.NetworkFlags{SingleThread: true}, NetworkName: hex.EncodeToString(data[2:18]), Hostname: "companion", IPv4: "10.174.8.2", Peers: []string{endpoint}}
+	p := domain.Profile{SecureMode: true, Name: "companion", Flags: domain.NetworkFlags{SingleThread: true}, NetworkName: hex.EncodeToString(data[2:18]), Hostname: "companion", IPv4: prefix + "2", Peers: []string{endpoint}}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
@@ -254,7 +326,7 @@ func startTestPeer(ctx context.Context, root string) (*coreadapter.Process, erro
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(root, "state", "companion.toml")
+	path := filepath.Join(root, "state", "companion-"+prefix+"toml")
 	if err = configstore.AtomicWrite(path, b); err != nil {
 		return nil, err
 	}
@@ -262,19 +334,19 @@ func startTestPeer(ctx context.Context, root string) (*coreadapter.Process, erro
 	if err != nil {
 		return nil, err
 	}
-	return a.Start(ctx, path, rpc, io.Discard)
+	return a.Start(ctx, path, rpc, "", io.Discard)
 }
 
 // EasyTier forwards connections to a no-TUN peer's virtual IP to its loopback.
 // Check both directions with fresh data, without opening a LAN listener.
-func checkTransfer(ctx context.Context) error {
+func checkTransfer(ctx context.Context, prefix string) error {
 	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return err
 	}
 	defer l.Close()
-	dst := net.JoinHostPort("10.174.8.2", strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
-	dialer := net.Dialer{Timeout: 6 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP("10.174.8.1")}}
+	dst := net.JoinHostPort(prefix+"2", strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+	dialer := net.Dialer{Timeout: 6 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(prefix + "1")}}
 	client, err := dialer.DialContext(ctx, "tcp4", dst)
 	if err != nil {
 		return err

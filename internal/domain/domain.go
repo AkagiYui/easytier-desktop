@@ -59,34 +59,40 @@ type Traffic struct {
 
 // Log records only fixed product events and never raw Core stdout.
 type Log struct {
-	Time    string `json:"time"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	ProfileID string `json:"profile_id,omitempty"`
+	Time      string `json:"time"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
 }
 
-// Snapshot separates requested state from evidence-backed runtime state.
+// Snapshot is a single consistent view of the helper, keyed by saved profile ID.
 type Snapshot struct {
-	EventEpoch              string  `json:"event_epoch"`
-	SamplingIntervalSeconds int     `json:"sampling_interval_seconds"`
-	PeersTotal              int     `json:"peers_total"`
-	PeersTruncated          bool    `json:"peers_truncated"`
-	LogsTruncated           bool    `json:"logs_truncated"`
-	LogPersistenceError     string  `json:"log_persistence_error,omitempty"`
-	DesiredState            string  `json:"desired_state"`
-	ObservedState           string  `json:"observed_state"`
-	ActiveProfileID         string  `json:"active_profile_id"`
-	OperationID             string  `json:"operation_id"`
-	Node                    Node    `json:"node"`
-	Peers                   []Peer  `json:"peers"`
-	Traffic                 Traffic `json:"traffic"`
-	Logs                    []Log   `json:"logs"`
-	Sequence                uint64  `json:"sequence"`
-	LastError               string  `json:"last_error"`
-	SampledAt               string  `json:"sampled_at"`
+	EventEpoch              string                  `json:"event_epoch"`
+	SamplingIntervalSeconds int                     `json:"sampling_interval_seconds"`
+	Networks                map[string]NetworkState `json:"networks"`
+	LogsTruncated           bool                    `json:"logs_truncated"`
+	LogPersistenceError     string                  `json:"log_persistence_error,omitempty"`
+	Logs                    []Log                   `json:"logs"`
+	Sequence                uint64                  `json:"sequence"`
+	Operations              map[string]Operation    `json:"operations"`
+}
+
+// NetworkState contains evidence from exactly one supervised network.
+type NetworkState struct {
+	PeersTotal     int     `json:"peers_total"`
+	PeersTruncated bool    `json:"peers_truncated"`
+	DesiredState   string  `json:"desired_state"`
+	ObservedState  string  `json:"observed_state"`
+	Node           Node    `json:"node"`
+	Peers          []Peer  `json:"peers"`
+	Traffic        Traffic `json:"traffic"`
+	LastError      string  `json:"last_error"`
+	SampledAt      string  `json:"sampled_at"`
 }
 
 // Operation is a bounded long-operation record surviving GUI disconnection.
 type Operation struct {
+	ProfileID  string `json:"profile_id"`
 	ID         string `json:"id"`
 	Method     string `json:"method"`
 	Status     string `json:"status"`

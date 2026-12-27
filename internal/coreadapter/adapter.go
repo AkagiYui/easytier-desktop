@@ -26,8 +26,8 @@ import (
 	"easytier.desktop/internal/supervisor"
 )
 
-// TUNName is fixed at link time to keep portable and installed devices separate.
-var TUNName = "EasyTierDesktop"
+// TUNPrefix separates portable and installed Windows adapters.
+var TUNPrefix = "EasyTierDesktop"
 
 func (a *Adapter) NoTUN() bool { return a.noTUN }
 
@@ -49,10 +49,10 @@ func (a *Adapter) CanUseTUN() bool {
 type Adapter struct {
 	dir, core, cli string
 	trusted, noTUN bool
-	queryMu        sync.Mutex
-	authMu         sync.Mutex
-	authProtocol   string
-	tokens         map[string][]byte
+
+	authMu       sync.Mutex
+	authProtocol string
+	tokens       map[string][]byte
 }
 type manifest struct {
 	RPCAuthProtocol string    `json:"rpc_auth_protocol"`
@@ -218,7 +218,7 @@ func (p *Process) Stop() error {
 }
 
 // Start launches exactly the bundled core with a helper-owned private configuration.
-func (a *Adapter) Start(ctx context.Context, configPath, rpc string, logSink io.Writer) (*Process, error) {
+func (a *Adapter) Start(ctx context.Context, configPath, rpc, device string, logSink io.Writer) (*Process, error) {
 	if e := a.Verify(); e != nil {
 		return nil, e
 	}
@@ -232,8 +232,11 @@ func (a *Adapter) Start(ctx context.Context, configPath, rpc string, logSink io.
 	if !a.noTUN && runtime.GOOS == "darwin" {
 		args = append(args, "--disable-upnp", "true")
 	} else if !a.noTUN {
-		args = append(args, "--dev-name", TUNName)
-		if TUNName == "EasyTierPortable" {
+		if device == "" {
+			return nil, errors.New("missing network device name")
+		}
+		args = append(args, "--dev-name", device)
+		if TUNPrefix == "EasyTierPortable" {
 			args = append(args, "--disable-upnp", "true")
 		}
 	}
@@ -330,8 +333,6 @@ func (c *capped) Write(p []byte) (int, error) {
 
 // Query invokes a hardcoded query verb with a timeout and bounded output.
 func (a *Adapter) query(ctx context.Context, rpc, instance, verb string) ([]byte, error) {
-	a.queryMu.Lock()
-	defer a.queryMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	args := []string{"-p", rpc, "-i", instance, "-o", "json", verb}

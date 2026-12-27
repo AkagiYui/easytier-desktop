@@ -24,7 +24,7 @@ func testService(t *testing.T) *Service {
 }
 func request(id, method string, p any) protocol.Request {
 	b, _ := json.Marshal(p)
-	return protocol.Request{Major: 1, ID: id, Method: method, Params: b}
+	return protocol.Request{Major: protocol.Major, ID: id, Method: method, Params: b}
 }
 func TestAPISecretsConflictAndReplay(t *testing.T) {
 	s := testService(t)
@@ -54,7 +54,7 @@ func TestAPISecretsConflictAndReplay(t *testing.T) {
 func TestProtocolAndUnknownFields(t *testing.T) {
 	s := testService(t)
 	r := request("wrong", "Hello", map[string]any{})
-	r.Major = 2
+	r.Major = 1
 	if got := s.Handle(context.Background(), r); got.Error.Code != "VERSION_MISMATCH" {
 		t.Fatal(got)
 	}
@@ -108,14 +108,20 @@ func TestRestoredOperationRemainsDiscoverable(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	id := s.begin("StartNetwork")
+	p, e := s.store.Save(domain.Profile{Name: "test", NetworkName: "test"}, "sample", 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.mu.Lock()
+	id := s.beginLocked("StartNetwork", p.ID)
+	s.mu.Unlock()
 	_ = s.Close()
 	s, e = New(opts)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer s.Close()
-	if s.Snapshot().OperationID != id {
+	if s.Snapshot().Operations[p.ID].ID != id {
 		t.Fatal("restored operation undiscoverable")
 	}
 	result := s.Handle(context.Background(), request("read-restored", "GetOperation", map[string]any{"operation_id": id}))

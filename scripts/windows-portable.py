@@ -34,7 +34,7 @@ cache = root/'.test-state'
 source = cache/'portable-bin'
 out = root/'artifacts'/'portable'
 out.mkdir(parents=True,exist_ok=True)
-exe = out/'EasyTier-Desktop-0.1.0-Windows-x64-Portable-R16.exe'
+exe = out/'EasyTier-Desktop-0.1.0-Windows-x64-Portable-R17.exe'
 lock = json.loads((root/'build/lock.json').read_text())
 pinned = next(t['files'] for t in lock['targets'] if t['target']=='windows-amd64')
 manifest = source/'manifest.json'
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(dir=cache,prefix='portable-') as tmp:
     subprocess.run([go,'vet','-buildvcs=false','-tags=portable','.'],**args)
     flags = ('-s -w -H=windowsgui -X main.payloadHash='+digest(payload)
              +' -X easytier.desktop/internal/coreadapter.WindowsManifestSHA256='+digest(manifest)
-             +' -X easytier.desktop/internal/coreadapter.TUNName=EasyTierPortable')
+             +' -X easytier.desktop/internal/coreadapter.TUNPrefix=EasyTierPortable')
     subprocess.run([go,'build','-buildvcs=false','-trimpath','-tags=portable',
                     '-ldflags='+flags,'-o','portable.exe','.'],**args)
     require_windowless(work/'portable.exe')

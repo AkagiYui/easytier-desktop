@@ -19,17 +19,22 @@ type Profile = domain.Profile
 
 // Snapshot contains only current facts reported by the Helper.
 type Snapshot struct {
-	EventEpoch              string `json:"event_epoch"`
-	SamplingIntervalSeconds int    `json:"sampling_interval_seconds"`
-	PeersTotal              int    `json:"peers_total"`
-	PeersTruncated          bool   `json:"peers_truncated"`
-	LogsTruncated           bool   `json:"logs_truncated"`
-	LogPersistenceError     string `json:"log_persistence_error"`
-	DesiredState            string `json:"desired_state"`
-	ObservedState           string `json:"observed_state"`
-	ActiveProfileID         string `json:"active_profile_id"`
-	OperationID             string `json:"operation_id"`
-	Node                    struct {
+	EventEpoch              string                   `json:"event_epoch"`
+	SamplingIntervalSeconds int                      `json:"sampling_interval_seconds"`
+	Networks                map[string]*NetworkState `json:"networks"`
+	LogsTruncated           bool                     `json:"logs_truncated"`
+	LogPersistenceError     string                   `json:"log_persistence_error"`
+	Operations              map[string]Operation     `json:"operations"`
+	Logs                    []LogEntry               `json:"logs"`
+	Sequence                uint64                   `json:"sequence"`
+}
+
+type NetworkState struct {
+	PeersTotal     int    `json:"peers_total"`
+	PeersTruncated bool   `json:"peers_truncated"`
+	DesiredState   string `json:"desired_state"`
+	ObservedState  string `json:"observed_state"`
+	Node           struct {
 		InstanceID string `json:"instance_id"`
 		Hostname   string `json:"hostname"`
 		IPv4       string `json:"ipv4"`
@@ -40,33 +45,33 @@ type Snapshot struct {
 		RX uint64 `json:"rx_bytes"`
 		TX uint64 `json:"tx_bytes"`
 	} `json:"traffic"`
-	Logs      []LogEntry `json:"logs"`
-	Sequence  uint64     `json:"sequence"`
-	LastError string     `json:"last_error"`
-	SampledAt string     `json:"sampled_at"`
+	LastError string `json:"last_error"`
+	SampledAt string `json:"sampled_at"`
 }
 
 // Peer contains a single sanitized node observation.
 type Peer struct {
-	Route        string  `json:"route,omitempty"`
-	Protocol     string  `json:"protocol,omitempty"`
-	Loss         string  `json:"loss,omitempty"`
-	NAT          string  `json:"nat,omitempty"`
-	Version      string  `json:"version,omitempty"`
-	LatencyKnown bool    `json:"latency_known,omitempty"`
-	ID           string  `json:"id"`
-	Hostname     string  `json:"hostname"`
-	IPv4         string  `json:"ipv4"`
-	Latency      float64 `json:"latency_ms"`
-	RX           uint64  `json:"rx_bytes"`
-	TX           uint64  `json:"tx_bytes"`
+	networkID, networkName string
+	Route                  string  `json:"route,omitempty"`
+	Protocol               string  `json:"protocol,omitempty"`
+	Loss                   string  `json:"loss,omitempty"`
+	NAT                    string  `json:"nat,omitempty"`
+	Version                string  `json:"version,omitempty"`
+	LatencyKnown           bool    `json:"latency_known,omitempty"`
+	ID                     string  `json:"id"`
+	Hostname               string  `json:"hostname"`
+	IPv4                   string  `json:"ipv4"`
+	Latency                float64 `json:"latency_ms"`
+	RX                     uint64  `json:"rx_bytes"`
+	TX                     uint64  `json:"tx_bytes"`
 }
 
 // LogEntry is a redacted Helper event.
 type LogEntry struct {
-	Time    string `json:"time"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	ProfileID string `json:"profile_id"`
+	Time      string `json:"time"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
 }
 
 // Hello provides version and security information without secret access.
@@ -81,16 +86,13 @@ type Hello struct {
 }
 
 // Operation tracks an already committed asynchronous lifecycle operation.
-type Operation struct {
-	ID     string `json:"id"`
-	Method string `json:"method"`
-	Status string `json:"status"`
-	Error  string `json:"error"`
-}
+type Operation = domain.Operation
 
 // stateLabel maps product state codes to readable Chinese.
 func stateLabel(s string) string {
 	switch s {
+	case "StopFailed":
+		return "停止失败"
 	case "Stopped":
 		return "已停止"
 	case "Starting":

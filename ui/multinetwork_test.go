@@ -1,0 +1,125 @@
+package desktop
+
+import (
+	"fmt"
+	"github.com/egoist/mygo/ui"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func multiExample() *App {
+	a := statsExample()
+	a.profiles = append(a.profiles, Profile{ID: "home", Name: "家庭网络", NetworkName: "home-net"}, Profile{ID: "other", Name: "测试环境", NetworkName: "lab"})
+	office := a.snapshot.Networks["test"]
+	home := *office
+	home.Node.Hostname = "home-laptop"
+	home.Node.InstanceID = "home-instance"
+	home.Node.IPv4 = "10.127.0.1/24"
+	home.Peers = []Peer{office.Peers[0]}
+	home.Peers[0].Hostname = "living-room"
+	home.Peers[0].IPv4 = "10.127.0.2"
+	home.PeersTotal = 1
+	home.Traffic.RX = 10000000000
+	a.snapshot.Networks["home"] = &home
+	for i := 1; i <= 50; i++ {
+		stamp := a.lastContact.Add(time.Duration(i) * 2 * time.Second).Format(time.RFC3339Nano)
+		office.SampledAt, home.SampledAt = stamp, stamp
+		office.Traffic.RX += 1024 * uint64(200+i*25)
+		home.Traffic.RX += 2048 * uint64(100+i)
+		office.Traffic.TX += 2048 * 100
+		home.Traffic.TX += 2048 * 100
+		a.stats.track(a.snapshot)
+	}
+	return a
+}
+
+func TestMultiOverview(t *testing.T) {
+	for _, width := range []int{1180, 520, 900} {
+		a := multiExample()
+		tt := ui.NewTester(a.view, width, 860)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tt.Frame()
+		if dir := os.Getenv("ET_PREVIEW_DIR"); dir != "" {
+			f, err := os.Create(filepath.Join(dir, fmt.Sprintf("multi-%d.png", width)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = png.Encode(f, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+		}
+		for _, label := range []string{"全部网络", "2 个网络运行中", "家庭网络", "10.127.0.1", "在线对端 7", "网络统计", "875 KB/s"} {
+			if !tt.HasText(label) {
+				t.Fatal(width, "missing", label)
+			}
+		}
+		if !strings.Contains(a.trayStatus(), "在线对端 7") {
+			t.Fatal(a.trayStatus())
+		}
+		if err := tt.Click("家庭网络"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.scope != "home" || tt.HasText("office-nas") || !tt.HasText("living-room") || !tt.HasText("150 KB/s") {
+			t.Fatal(width, "wrong scope", a.scope)
+		}
+		a.page = "nodes"
+		tt.Frame()
+		if !tt.HasText("living-room") || tt.HasText("office-nas") {
+			t.Fatal("node scope lost")
+		}
+		if err := tt.Click("全部网络"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("living-room") || !tt.HasText("office-nas") {
+			t.Fatal("duplicate peer identity lost")
+		}
+		a.peerFilter = "家庭网络"
+		tt.Frame()
+		if tt.HasText("office-nas") || !tt.HasText("living-room") {
+			t.Fatal("network search")
+		}
+		a.page = "networks"
+		tt.Frame()
+		if !tt.HasText("连接") || !tt.HasText("断开网络") {
+			t.Fatal("inactive network actions missing")
+		}
+		a.draft = a.profiles[1]
+		if !a.editingActive() {
+			t.Fatal("second profile not live")
+		}
+		a.snapshot.Networks["test"].ObservedState = "Stopped"
+		a.stats.track(a.snapshot)
+		a.page = "overview"
+		tt.Frame()
+		if tt.HasText("全部网络") || tt.HasText("office-nas") || !tt.HasText("living-room") || len(a.stats.histories["home"].samples) != 50 || a.stats.histories["test"] != nil {
+			t.Fatal("network history not independent")
+		}
+	}
+}
+
+func TestAggregateDoesNotRewritePastSamples(t *testing.T) {
+	a := multiExample()
+	h := a.stats.histories[""]
+	last := func() metricSample { return h.samples[len(h.samples)-1] }
+	previous := last()
+	a.snapshot.Networks["test"].SampledAt = ""
+	a.stats.track(a.snapshot)
+	if last() != previous {
+		t.Fatal("missing reading changed earlier total")
+	}
+	a.snapshot.Networks["test"].ObservedState = "Stopped"
+	a.stats.track(a.snapshot)
+	if last() != previous {
+		t.Fatal("stop changed earlier total")
+	}
+	if a.defaultListenerPort() != 11011 {
+		t.Fatal("suggested an occupied listener")
+	}
+}

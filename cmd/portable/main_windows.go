@@ -245,11 +245,13 @@ func helper(pid uint32, nonce [16]byte, diagnostic bool) (result error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if diagnostic {
-		peer, err := startTestPeer(ctx, root)
-		if err != nil {
-			return fmt.Errorf("test peer: %w", err)
+		for _, prefix := range []string{"10.174.8.", "10.174.9."} {
+			peer, err := startTestPeer(ctx, root, prefix)
+			if err != nil {
+				return fmt.Errorf("test peer: %w", err)
+			}
+			defer func() { _ = peer.Stop(); <-peer.Done }()
 		}
-		defer func() { _ = peer.Stop(); <-peer.Done }()
 	}
 	// Polling also lets us join the watcher before closing its process handle.
 	done := make(chan struct{})

@@ -49,10 +49,10 @@ func (a *App) confirmations(c *ui.Context) {
 			ActionDisabled: a.busy || !a.connected, OnAction: func() { a.exportTOML(a.exportProfile) },
 		})
 		message := "退出会停止后台网络进程，已保存的配置会保留。"
-		if a.connected && a.snapshot.ObservedState == "Running" {
-			message = "退出会断开当前网络。要保持连接，请取消并选择「" + trayAction() + "」。"
+		if a.connected && len(a.visibleNetworks()) > 0 {
+			message = "退出会断开所有网络。要保持连接，请取消并选择「" + trayAction() + "」。"
 			if a.tray == nil {
-				message = "退出会断开当前网络。要保持连接，请取消并最小化窗口。"
+				message = "退出会断开所有网络。要保持连接，请取消并最小化窗口。"
 			}
 		}
 		if a.dirty() {

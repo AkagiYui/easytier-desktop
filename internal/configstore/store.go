@@ -267,7 +267,12 @@ func (s *Store) List() []domain.Profile {
 	for _, v := range s.profiles {
 		p = append(p, copyProfile(v))
 	}
-	sort.Slice(p, func(i, j int) bool { return p[i].Name < p[j].Name })
+	sort.Slice(p, func(i, j int) bool {
+		if p[i].Name == p[j].Name {
+			return p[i].ID < p[j].ID
+		}
+		return p[i].Name < p[j].Name
+	})
 	return p
 }
 
@@ -367,7 +372,7 @@ func (s *Store) Delete(id string, revision uint64) error {
 	return nil
 }
 
-// SetAutoconnect ensures at most one saved profile starts before GUI login.
+// SetAutoconnect changes the boot preference of exactly one profile.
 func (s *Store) SetAutoconnect(id string, enabled bool, revision uint64) (domain.Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -380,10 +385,6 @@ func (s *Store) SetAutoconnect(id string, enabled bool, revision uint64) (domain
 	}
 	np := map[string]domain.Profile{}
 	for k, v := range s.profiles {
-		if enabled && v.Autoconnect && k != id {
-			v.Autoconnect = false
-			v.Revision++
-		}
 		np[k] = v
 	}
 	p.Autoconnect = enabled

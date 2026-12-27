@@ -14,14 +14,15 @@ import (
 
 func TestMetricHistory(t *testing.T) {
 	var h metricHistory
-	s := peerExample().snapshot
+	id := "test"
+	s := peerExample().state("test")
 	s.Peers = []Peer{{Loss: "0.0%", LatencyKnown: true, Route: "p2p"}, {Latency: 20, Loss: "2.0%", Route: "p2p"}, {Route: "relay(2)", Loss: "0.0%"}}
 	s.PeersTotal = 3
 	s.Node.InstanceID = "A"
 	start := time.Now()
 	add := func(d time.Duration) metricSample {
 		s.SampledAt = start.Add(d).Format(time.RFC3339Nano)
-		h.record(s)
+		h.record(id, "epoch", s)
 		return h.samples[len(h.samples)-1]
 	}
 	first := add(0)
@@ -47,7 +48,7 @@ func TestMetricHistory(t *testing.T) {
 		t.Fatal(m)
 	}
 	s.SampledAt = ""
-	h.record(s)
+	h.record(id, "epoch", s)
 	m = add(15 * time.Second)
 	if !math.IsNaN(m.send) || !math.IsNaN(h.samples[len(h.samples)-2].online) {
 		t.Fatal("interpolated missing data")
@@ -63,13 +64,13 @@ func TestMetricHistory(t *testing.T) {
 	if len(h.samples) > 512 || len(h.recent(time.Minute)) != 61 {
 		t.Fatal("retention")
 	}
-	s.ActiveProfileID = "new"
+	id = "new"
 	add(1201 * time.Second)
 	if len(h.samples) != 1 {
 		t.Fatal("mixed profiles")
 	}
 	s.ObservedState = "Stopped"
-	h.record(s)
+	h.record(id, "epoch", s)
 	if len(h.samples) != 0 {
 		t.Fatal("stale samples")
 	}
@@ -78,7 +79,7 @@ func TestMetricHistory(t *testing.T) {
 // Exercise the actual native charts using deterministic synthetic measurements.
 func statsExample() *App {
 	a := peerExample()
-	s := &a.snapshot
+	s := a.snapshot.Networks["test"]
 	s.Node.InstanceID = "demo"
 	s.Traffic.RX, s.Traffic.TX = 0, 0
 	peers := s.Peers
@@ -98,7 +99,7 @@ func statsExample() *App {
 			s.Peers[j].Latency = 7 + float64(j)*2 + 4*math.Sin(x/11) + 2*math.Cos(x/3) + 25*math.Exp(-math.Pow((x-86)/6, 2))
 			s.Peers[j].Loss = fmt.Sprintf("%.1f%%", math.Max(0, math.Sin(x/7)-.65)*2+2.5*math.Exp(-math.Pow((x-86)/4, 2)))
 		}
-		a.stats.history.record(*s)
+		a.stats.track(a.snapshot)
 	}
 	return a
 }
@@ -179,7 +180,7 @@ func TestStatisticsViews(t *testing.T) {
 }
 
 func TestPartialAndIdleMetrics(t *testing.T) {
-	s := peerExample().snapshot
+	s := peerExample().state("test")
 	s.PeersTruncated = true
 	s.PeersTotal = 317
 	m := summarize(s, time.Now())
@@ -190,14 +191,14 @@ func TestPartialAndIdleMetrics(t *testing.T) {
 	s.PeersTruncated = false
 	s.PeersTotal = 0
 	a := peerExample()
-	a.snapshot = s
-	a.stats.history.record(s)
+	a.snapshot.Networks["test"] = &s
+	a.stats.track(a.snapshot)
 	tt := ui.NewTester(a.view, 1180, 820)
 	if !tt.HasText("等待下一次采样") || !tt.HasText("暂无可用的节点数据") {
 		t.Fatal(tt.Texts())
 	}
 	s.SampledAt = a.lastContact.Add(2 * time.Second).Format(time.RFC3339Nano)
-	a.stats.history.record(s)
+	a.stats.track(a.snapshot)
 	tt.Frame()
 	if !tt.HasText("0 B/s") || tt.HasText("图表数据暂不可用") {
 		t.Fatal(tt.Texts())

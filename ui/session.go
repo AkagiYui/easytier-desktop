@@ -61,22 +61,6 @@ func operationPresentation(op Operation) (string, string) {
 	}
 }
 
-const operationSubmittedNotice = "操作已提交，运行状态以系统服务回读为准。"
-
-// acceptOperation updates a result only from server evidence, including after reconnect.
-func (a *App) acceptOperation(op Operation) {
-	if op.ID == "" {
-		return
-	}
-	if a.operation.ID == op.ID && a.notice == operationSubmittedNotice {
-		switch strings.ToLower(op.Status) {
-		case "succeeded", "failed", "interrupted":
-			a.notice = ""
-		}
-	}
-	a.operation = op
-}
-
 // connectionKind preserves why a safe read-only repair state was entered.
 func connectionKind(err error) string {
 	if err != nil && strings.Contains(err.Error(), "PORTABLE_HELPER_EXITED") {

@@ -6,21 +6,21 @@ import (
 	"testing"
 )
 
-// TestTerminalResultReplacesOnlyItsOwnSubmissionNotice preserves unrelated and newer feedback.
-func TestTerminalResultReplacesOnlyItsOwnSubmissionNotice(t *testing.T) {
-	for _, status := range []string{"Succeeded", "Failed", "Interrupted"} {
-		a := &App{operation: Operation{ID: "current"}, notice: operationSubmittedNotice}
-		a.acceptOperation(Operation{ID: "current", Status: status})
-		if a.notice != "" {
-			t.Fatalf("terminal %s retained pending notice", status)
-		}
+func TestIndependentOperationNotices(t *testing.T) {
+	a := multiExample()
+	a.notice = "配置已保存"
+	a.snapshot.Operations = map[string]Operation{
+		"test": {ID: "a", Method: "StartNetwork", Status: "Failed"},
+		"home": {ID: "b", Method: "RestartNetwork", Status: "Running"},
 	}
-	for _, tc := range []struct{ notice, id, status string }{{"配置已保存", "current", "Succeeded"}, {operationSubmittedNotice, "old", "Succeeded"}, {operationSubmittedNotice, "current", "Running"}} {
-		a := &App{operation: Operation{ID: "current"}, notice: tc.notice}
-		a.acceptOperation(Operation{ID: tc.id, Status: tc.status})
-		if a.notice != tc.notice {
-			t.Fatal("cleared unrelated or still-pending notice")
-		}
+	tt := ui.NewTester(a.view, 1180, 820)
+	if !tt.HasText("开发组内网 · 启动网络失败") || !tt.HasText("家庭网络 · 应用并重启正在执行") {
+		t.Fatal("operation status mixed")
+	}
+	a.snapshot.Operations["home"] = Operation{ID: "b", Status: "Succeeded"}
+	tt.Frame()
+	if !tt.HasText("配置已保存") || !tt.HasText("开发组内网 · 启动网络失败") || tt.HasText("家庭网络 · 应用并重启正在执行") {
+		t.Fatal("unrelated feedback cleared")
 	}
 }
 
@@ -45,7 +45,8 @@ func TestPortableWindowDescribesSessionLifetime(t *testing.T) {
 		t.Fatal("portable settings describe an installed service or omit the session lifetime")
 	}
 	a.page = "overview"
-	a.operation = Operation{ID: "pending", Status: "Running"}
+	a.profiles = []Profile{{ID: "p", Name: "demo"}}
+	a.snapshot.Operations = map[string]Operation{"p": {ID: "pending", Status: "Running"}}
 	tt.Frame()
 	if tt.HasText("关闭窗口后，网络继续运行") || !tt.HasText("配置和密钥加密保存在本机，确认退出后会断网。") {
 		t.Fatal("incorrect portable overview")

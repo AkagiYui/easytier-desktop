@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -37,41 +37,37 @@ type Options struct {
 	Profiles *configstore.Store
 }
 
-// Service is independent of GUI lifetime and serializes all process mutations.
+// Service is independent of GUI lifetime and serializes control requests while each network runs independently.
 type Service struct {
-	mu, requestMu, lifeMu sync.Mutex
-	opts                  Options
-	store                 *configstore.Store
-	adapter               *coreadapter.Adapter
-	adapterErr            error
-	snap                  domain.Snapshot
-	operations            map[string]domain.Operation
-	requests              map[string]cached
-	order                 []string
-	process               *coreadapter.Process
-	rpc, instance         string
-	activeRevision        uint64
-	cancel                context.CancelFunc
-	ctx                   context.Context
-	unlock                func()
-	closed                bool
-	failures              int
-	wg                    sync.WaitGroup
-	journal               *diagnostics.Journal
-	changed               chan struct{}
-	events                []domain.Event
-	watchers              chan struct{}
-	presence              map[string]time.Time
-	sampleWake            chan struct{}
+	mu, requestMu sync.Mutex
+	opts          Options
+	store         *configstore.Store
+	adapter       *coreadapter.Adapter
+	adapterErr    error
+	snap          domain.Snapshot
+	operations    map[string]domain.Operation
+	requests      map[string]cached
+	order         []string
+	networks      map[string]*networkRuntime
+	cancel        context.CancelFunc
+	ctx           context.Context
+	unlock        func()
+	closed        bool
+	wg            sync.WaitGroup
+	journal       *diagnostics.Journal
+	changed       chan struct{}
+	events        []domain.Event
+	watchers      chan struct{}
+	presence      map[string]time.Time
+	sampleWake    chan struct{}
 }
 type cached struct {
 	Hash     string          `json:"hash"`
 	Response json.RawMessage `json:"response"`
 }
 type desired struct {
-	ProfileID string `json:"profile_id"`
-	State     string `json:"state"`
-	BootID    string `json:"boot_id"`
+	Networks map[string]bool `json:"networks"`
+	BootID   string          `json:"boot_id"`
 }
 
 // New opens protected state, acquires the exclusive helper lock and starts background sampling.
@@ -93,7 +89,7 @@ func New(opts Options) (*Service, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{opts: opts, store: store, operations: map[string]domain.Operation{}, requests: map[string]cached{}, unlock: unlock, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watchers: make(chan struct{}, 8), presence: map[string]time.Time{}, sampleWake: make(chan struct{}, 1), snap: domain.Snapshot{EventEpoch: configstore.NewID(), SamplingIntervalSeconds: 10, DesiredState: "Stopped", ObservedState: "Stopped", Peers: []domain.Peer{}, Logs: []domain.Log{}}}
+	s := &Service{networks: make(map[string]*networkRuntime), opts: opts, store: store, operations: map[string]domain.Operation{}, requests: map[string]cached{}, unlock: unlock, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watchers: make(chan struct{}, 8), presence: map[string]time.Time{}, sampleWake: make(chan struct{}, 1), snap: domain.Snapshot{Operations: map[string]domain.Operation{}, EventEpoch: configstore.NewID(), SamplingIntervalSeconds: 10, Logs: []domain.Log{}}}
 	s.journal, s.snap.Logs, e = diagnostics.OpenJournal(filepath.Join(opts.StateDir, "logs"), 256<<10, 3)
 	if e != nil {
 		s.snap.LogPersistenceError = "日志持久化不可用，当前仅保留内存日志"
@@ -126,7 +122,7 @@ func New(opts Options) (*Service, error) {
 		s.unlock()
 		return nil, errors.New("operation journal invalid")
 	}
-	var latest time.Time
+	latest := map[string]time.Time{}
 	recovered := false
 	for id, op := range s.operations {
 		started, e := time.Parse(time.RFC3339Nano, op.StartedAt)
@@ -138,16 +134,16 @@ func New(opts Options) (*Service, error) {
 			s.unlock()
 			return nil, errors.New("operation journal entry invalid")
 		}
-		if started.After(latest) || (started.Equal(latest) && id > s.snap.OperationID) {
-			latest = started
-			s.snap.OperationID = id
-		}
 		if op.Status == "Running" {
 			op.Status = "Interrupted"
 			op.Error = "HELPER_RESTARTED"
 			op.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			s.operations[id] = op
 			recovered = true
+		}
+		if op.ProfileID != "" && (started.After(latest[op.ProfileID]) || started.Equal(latest[op.ProfileID]) && id > s.snap.Operations[op.ProfileID].ID) {
+			latest[op.ProfileID] = started
+			s.snap.Operations[op.ProfileID] = op
 		}
 	}
 	if recovered {
@@ -161,37 +157,14 @@ func New(opts Options) (*Service, error) {
 			return nil, errors.New("operation recovery journal not writable")
 		}
 	}
+	for id := range s.snap.Operations {
+		if _, _, err := s.store.Get(id); err != nil {
+			delete(s.snap.Operations, id)
+		}
+	}
+	s.restore()
 	s.wg.Add(1)
 	go s.sampleLoop()
-	var d desired
-	recoveryValid := true
-	var saved *desired
-	if b, e := os.ReadFile(filepath.Join(opts.StateDir, "desired.json")); e == nil {
-		if len(b) > 4096 || json.Unmarshal(b, &d) != nil || (d.State != "Running" && d.State != "Stopped") {
-			recoveryValid = false
-		} else {
-			saved = &d
-		}
-	} else if !errors.Is(e, os.ErrNotExist) {
-		recoveryValid = false
-	}
-	restore := ""
-	if recoveryValid {
-		restore = recoveryTarget(store.List(), saved, bootID())
-	} else {
-		s.log("error", "恢复记录不可读，已禁止自动启动")
-	}
-	if restore != "" && s.startAllowed() && s.adapterErr == nil {
-		if p, _, e := store.Get(restore); e == nil {
-			s.mu.Lock()
-			s.snap.DesiredState = "Running"
-			s.snap.ObservedState = "Starting"
-			s.snap.ActiveProfileID = p.ID
-			s.mu.Unlock()
-			s.wg.Add(1)
-			go func() { defer s.wg.Done(); s.lifeMu.Lock(); defer s.lifeMu.Unlock(); _ = s.start(p.ID) }()
-		}
-	}
 	return s, nil
 }
 
@@ -205,14 +178,26 @@ func (s *Service) Close() error {
 		return nil
 	}
 	s.closed = true
-	s.snap.DesiredState = "Stopped"
-	s.mu.Unlock()
 	s.cancel()
+	for _, n := range s.networks {
+		n.state.DesiredState = "Stopped"
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			n.lifeMu.Lock()
+			defer n.lifeMu.Unlock()
+			_ = n.stop(true)
+		}()
+	}
+	s.mu.Unlock()
 	s.requestMu.Unlock()
-	s.lifeMu.Lock()
-	e := s.stop(false)
-	s.lifeMu.Unlock()
 	s.wg.Wait()
+	var e error
+	for _, n := range s.networks {
+		if n.process != nil {
+			e = errors.New("failed to stop all supervised networks")
+		}
+	}
 	if s.journal != nil {
 		if je := s.journal.Close(); e == nil {
 			e = je
@@ -295,7 +280,7 @@ func (s *Service) Handle(ctx context.Context, r protocol.Request) protocol.Respo
 	if closed {
 		return failure(r.ID, "UNAVAILABLE", "服务正在停止")
 	}
-	hash := sha256.Sum256(append([]byte(r.Method+"\x00"), r.Params...))
+	hash := sha256.Sum256(append([]byte("v2\x00"+r.Method+"\x00"), r.Params...))
 	key := hex.EncodeToString(hash[:])
 	if c, ok := s.requests[r.ID]; ok {
 		if c.Hash != key {
@@ -346,7 +331,7 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 	bad := func() protocol.Response { return failure(r.ID, "INVALID_REQUEST", "请求参数无效") }
 	switch r.Method {
 	case "Hello":
-		capabilities := []string{"profiles", "single_instance", "operations", "diagnostics", "event_subscription", "presence_sampling", "persistent_logs"}
+		capabilities := []string{"profiles", "multi_network", "operations", "diagnostics", "event_subscription", "presence_sampling", "persistent_logs"}
 		if s.opts.Trusted && s.opts.Profiles != nil {
 			capabilities = append(capabilities, "export_toml")
 		} else {
@@ -410,7 +395,8 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 			return bad()
 		}
 		s.mu.Lock()
-		active := s.snap.ActiveProfileID == p.ID && s.snap.ObservedState != "Stopped"
+		n := s.networks[p.ID]
+		active := n != nil && n.busyLocked()
 		s.mu.Unlock()
 		if active {
 			return failure(r.ID, "BUSY", "请先停止正在运行的网络")
@@ -418,6 +404,10 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if e := s.store.Delete(p.ID, p.Revision); e != nil {
 			return errResponse(r.ID, e)
 		}
+		s.mu.Lock()
+		delete(s.networks, p.ID)
+		delete(s.snap.Operations, p.ID)
+		s.mu.Unlock()
 		return ok(map[string]any{"deleted": true})
 	case "ExportTOML":
 		// Shared system services must never expose the machine's saved secrets.
@@ -490,92 +480,18 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if s.adapterErr != nil {
 			return failure(r.ID, "CORE_UNAVAILABLE", "随包核心未通过完整性校验")
 		}
-		s.mu.Lock()
-		active := s.snap.ActiveProfileID
-		state := s.snap.ObservedState
-		if state == "Failed" && s.process != nil {
-			s.mu.Unlock()
-			return failure(r.ID, "BUSY", "仍有受监督核心，请先完成停止")
-		}
-		if (state != "Stopped" && state != "Failed") && active != p.ID {
-			s.mu.Unlock()
-			return failure(r.ID, "BUSY", "同一时间只允许一个活动网络")
-		}
-		if state == "Starting" || state == "Stopping" || state == "Backoff" {
-			s.mu.Unlock()
-			return failure(r.ID, "BUSY", "已有操作进行中")
-		}
-		if state == "Running" && r.Method == "StartNetwork" {
-			opID := s.snap.OperationID
-			s.mu.Unlock()
-			return ok(map[string]any{"operation_id": opID})
-		}
-		s.snap.DesiredState = "Running"
-		s.snap.ObservedState = "Starting"
-		s.snap.ActiveProfileID = p.ID
-		s.failures = 0
-		s.mu.Unlock()
-		if e := s.persistDesired("Running", p.ID); e != nil {
-			s.fail("持久化期望状态失败")
-			return failure(r.ID, "STORAGE_ERROR", "状态无法保存")
-		}
-		op := s.begin(r.Method)
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			s.lifeMu.Lock()
-			defer s.lifeMu.Unlock()
-			var e error
-			if r.Method == "RestartNetwork" {
-				e = s.stop(false)
-			}
-			if e == nil {
-				e = s.start(p.ID)
-			}
-			s.finish(op, e)
-		}()
-		return ok(map[string]any{"operation_id": op})
+		return s.startNetwork(r, profile)
 	case "StopNetwork":
-		var empty struct{}
-		if decode(r.Params, &empty) != nil {
+		var p struct {
+			ID string `json:"profile_id"`
+		}
+		if decode(r.Params, &p) != nil || !configstore.ValidID(p.ID) {
 			return bad()
 		}
-		s.mu.Lock()
-		if s.snap.ObservedState == "Stopping" && s.snap.DesiredState == "Stopped" {
-			opID := s.snap.OperationID
-			s.mu.Unlock()
-			return ok(map[string]any{"operation_id": opID})
+		if _, _, e := s.store.Get(p.ID); e != nil {
+			return errResponse(r.ID, e)
 		}
-		alreadyStopped := s.snap.ObservedState == "Stopped" && s.snap.DesiredState == "Stopped" && s.process == nil
-		s.snap.DesiredState = "Stopped"
-		if !alreadyStopped {
-			s.snap.ObservedState = "Stopping"
-		}
-		s.mu.Unlock()
-		persistErr := s.persistDesired("Stopped", "")
-		if alreadyStopped {
-			if persistErr != nil {
-				return failure(r.ID, "STORAGE_ERROR", "核心已停止，但停止意图未能保存；修复存储后重试")
-			}
-			return ok(map[string]any{"already_stopped": true, "operation_id": ""})
-		}
-		op := s.begin(r.Method)
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			s.lifeMu.Lock()
-			defer s.lifeMu.Unlock()
-			e := s.stop(true)
-			if e == nil && persistErr != nil {
-				e = errStopPersistence
-				s.mu.Lock()
-				s.snap.LastError = "核心已停止，但停止意图无法保存；修复存储前不要重启服务"
-				s.mu.Unlock()
-				s.log("error", "停止已执行，持久化失败需要处理")
-			}
-			s.finish(op, e)
-		}()
-		return ok(map[string]any{"operation_id": op})
+		return s.stopNetwork(r, p.ID)
 	case "GetOperation":
 		var p struct {
 			ID string `json:"operation_id"`
@@ -600,8 +516,12 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 			return bad()
 		}
 		s.mu.Lock()
-		rpc, instance := s.rpc, s.instance
-		ready := s.opts.Profiles != nil && s.process != nil && s.snap.ObservedState == "Running" && s.snap.ActiveProfileID == param.ID && s.activeRevision == param.Revision
+		n := s.networks[param.ID]
+		ready := s.opts.Profiles != nil && n != nil && n.process != nil && n.state.ObservedState == "Running" && n.profile.Revision == param.Revision
+		var rpc, instance string
+		if ready {
+			rpc, instance = n.rpc, n.instance
+		}
 		s.mu.Unlock()
 		p, _, err := s.store.Get(param.ID)
 		if !ready || err != nil || p.Revision != param.Revision || !p.Features.Portal.Enabled {
@@ -624,24 +544,18 @@ type target struct {
 	Revision uint64 `json:"expected_revision"`
 }
 
-func (s *Service) persistDesired(state, id string) error {
-	b, _ := json.Marshal(desired{ProfileID: id, State: state, BootID: bootID()})
-	return configstore.AtomicWrite(filepath.Join(s.opts.StateDir, "desired.json"), b)
-}
-func (s *Service) begin(method string) string {
+func (s *Service) beginLocked(method, profileID string) string {
 	id := configstore.NewID()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if len(s.operations) >= 128 {
 		for k, v := range s.operations {
-			if v.Status != "Running" {
+			if v.Status != "Running" && s.snap.Operations[v.ProfileID].ID != k {
 				delete(s.operations, k)
 				break
 			}
 		}
 	}
-	s.operations[id] = domain.Operation{ID: id, Method: method, Status: "Running", StartedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	s.snap.OperationID = id
+	s.operations[id] = domain.Operation{ProfileID: profileID, ID: id, Method: method, Status: "Running", StartedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	s.snap.Operations[profileID] = s.operations[id]
 	s.advanceLocked("state")
 	b, _ := json.Marshal(s.operations)
 	_ = configstore.AtomicWrite(filepath.Join(s.opts.StateDir, "operations.json"), b)
@@ -661,6 +575,9 @@ func (s *Service) finish(id string, e error) {
 	}
 	op.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	s.operations[id] = op
+	if s.snap.Operations[op.ProfileID].ID == id {
+		s.snap.Operations[op.ProfileID] = op
+	}
 	b, _ := json.Marshal(s.operations)
 	_ = configstore.AtomicWrite(filepath.Join(s.opts.StateDir, "operations.json"), b)
 	s.advanceLocked("state")
@@ -674,17 +591,21 @@ func (s *Service) Snapshot() domain.Snapshot {
 }
 func (s *Service) snapshotLocked() domain.Snapshot {
 	v := s.snap
-	v.PeersTotal = len(v.Peers)
-	v.Peers = append([]domain.Peer{}, v.Peers...)
+	v.Operations = maps.Clone(s.snap.Operations)
+	v.Networks = make(map[string]domain.NetworkState, len(s.networks))
+	for id, n := range s.networks {
+		state := n.state
+		state.PeersTotal = len(state.Peers)
+		state.PeersTruncated = state.PeersTotal > 256
+		state.Peers = append([]domain.Peer{}, state.Peers[:min(len(state.Peers), 256)]...)
+		v.Networks[id] = state
+	}
 	v.Logs = append([]domain.Log{}, v.Logs...)
 	if len(v.Logs) > 128 {
 		v.Logs = v.Logs[len(v.Logs)-128:]
 		v.LogsTruncated = true
 	}
-	if len(v.Peers) > 256 {
-		v.Peers = v.Peers[:256]
-		v.PeersTruncated = true
-	}
+	// Share the transport budget across networks, retaining their totals and states.
 	for {
 		b, _ := json.Marshal(v)
 		if len(b) <= 200<<10 {
@@ -693,19 +614,28 @@ func (s *Service) snapshotLocked() domain.Snapshot {
 		if len(v.Logs) > 0 {
 			v.Logs = v.Logs[len(v.Logs)/2+1:]
 			v.LogsTruncated = true
-		} else if len(v.Peers) > 0 {
-			v.Peers = v.Peers[:len(v.Peers)/2]
-			v.PeersTruncated = true
-		} else {
+			continue
+		}
+		reduced := false
+		for id, state := range v.Networks {
+			if len(state.Peers) > 0 {
+				state.Peers = state.Peers[:len(state.Peers)/2]
+				state.PeersTruncated = true
+				v.Networks[id] = state
+				reduced = true
+			}
+		}
+		if !reduced {
 			break
 		}
 	}
 	return v
 }
-func (s *Service) log(level, message string) {
+func (s *Service) log(level, message string) { s.logFor("", level, message) }
+func (s *Service) logFor(profileID, level, message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry := domain.Log{Time: time.Now().UTC().Format(time.RFC3339Nano), Level: level, Message: message}
+	entry := domain.Log{ProfileID: profileID, Time: time.Now().UTC().Format(time.RFC3339Nano), Level: level, Message: message}
 	s.snap.Logs = append(s.snap.Logs, entry)
 	if len(s.snap.Logs) > 256 {
 		s.snap.Logs = s.snap.Logs[len(s.snap.Logs)-256:]
@@ -716,236 +646,6 @@ func (s *Service) log(level, message string) {
 		}
 	}
 	s.advanceLocked("log")
-}
-func (s *Service) clearSampleLocked() {
-	s.snap.Node = domain.Node{}
-	s.snap.Peers = []domain.Peer{}
-	s.snap.Traffic = domain.Traffic{}
-	s.snap.SampledAt = ""
-}
-func (s *Service) fail(message string) {
-	s.mu.Lock()
-	s.snap.ObservedState = "Failed"
-	s.snap.LastError = message
-	s.clearSampleLocked()
-	s.advanceLocked("state")
-	s.mu.Unlock()
-	s.log("error", message)
-}
-func UUID(id string) string {
-	return id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
-}
-func (s *Service) start(id string) error {
-	p, secret, e := s.store.Get(id)
-	if e != nil {
-		s.fail("配置不可用")
-		return e
-	}
-	s.mu.Lock()
-	if s.closed || s.snap.DesiredState != "Running" {
-		s.mu.Unlock()
-		return errors.New("start canceled")
-	}
-	s.mu.Unlock()
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		s.fail("本地管理端点不可用")
-		return e
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	rpc := coreadapter.RPCAddress(port)
-	instance := UUID(configstore.NewID())
-	keys, e := s.store.Keys(p)
-	if e != nil {
-		s.fail("配置已更改，请重新连接")
-		return e
-	}
-	b, e := keys.Render(p, secret, instance, rpc, s.opts.NoTUN)
-	if e != nil {
-		s.fail("配置渲染失败")
-		return e
-	}
-	path := filepath.Join(s.opts.StateDir, "runtime.toml")
-	if e = configstore.AtomicWrite(path, b); e != nil {
-		s.fail("运行配置写入失败")
-		return e
-	}
-	if e = s.adapter.Validate(s.ctx, path); e != nil {
-		s.fail("核心拒绝运行配置")
-		return e
-	}
-	s.mu.Lock()
-	if s.closed || s.snap.DesiredState != "Running" {
-		s.mu.Unlock()
-		return errors.New("start canceled")
-	}
-	s.mu.Unlock()
-	sensitive := []string{keys.Portal}
-	for _, value := range keys.Groups {
-		sensitive = append(sensitive, value)
-	}
-	proc, e := s.adapter.Start(context.WithoutCancel(s.ctx), path, rpc, diagnostics.NewWriter(secret, func(message string) { s.log("info", message) }, sensitive...))
-	if e != nil {
-		s.fail("核心启动失败")
-		return e
-	}
-	s.mu.Lock()
-	s.process = proc
-	s.rpc = rpc
-	s.instance = instance
-	s.activeRevision = p.Revision
-	s.mu.Unlock()
-	deadline := time.Now().Add(12 * time.Second)
-	if !s.opts.NoTUN {
-		deadline = time.Now().Add(45 * time.Second)
-	}
-	waitingForTUN := false
-	for time.Now().Before(deadline) {
-		select {
-		case <-proc.Done:
-			s.mu.Lock()
-			s.process = nil
-			s.mu.Unlock()
-			s.fail("核心在就绪前退出")
-			return errors.New("core exited")
-		default:
-		}
-		node, peers, traffic, e := s.adapter.Query(s.ctx, rpc, instance)
-		waitingForTUN = e == nil && !s.opts.NoTUN && !interfaceReady(node.IPv4)
-		if e == nil && !waitingForTUN && (p.Hostname == "" || node.Hostname == p.Hostname) {
-			s.mu.Lock()
-			s.snap.ObservedState = "Running"
-			s.snap.LastError = ""
-			s.snap.Node = node
-			s.snap.Peers = peers
-			s.snap.Traffic = traffic
-			s.snap.SampledAt = time.Now().UTC().Format(time.RFC3339Nano)
-			s.advanceLocked("state")
-			s.mu.Unlock()
-			s.log("info", "核心已通过管理接口就绪检查")
-			s.wg.Add(1)
-			go s.watch(proc, id)
-			return nil
-		}
-		select {
-		case <-s.ctx.Done():
-			_ = proc.Stop()
-			return s.ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	_ = s.stop(false)
-	if waitingForTUN {
-		s.fail("虚拟网卡尚未获得地址，请检查虚拟网卡权限和地址分配设置")
-	} else {
-		s.fail("核心就绪检查超时")
-	}
-	return errors.New("readiness timeout")
-}
-func (s *Service) stop(clear bool) error {
-	s.mu.Lock()
-	p := s.process
-	s.process = nil
-	s.clearSampleLocked()
-	s.mu.Unlock()
-	var e error
-	if p != nil {
-		e = p.Stop()
-		select {
-		case <-p.Done:
-		case <-time.After(5 * time.Second):
-			e = errors.New("core termination timeout")
-		}
-	}
-	if e != nil {
-		s.mu.Lock()
-		s.process = p
-		s.snap.ObservedState = "Failed"
-		s.snap.LastError = "无法确认核心已经停止"
-		s.advanceLocked("state")
-		s.mu.Unlock()
-		s.log("error", "停止未完成，保留进程监督记录")
-		return e
-	}
-	_ = os.Remove(filepath.Join(s.opts.StateDir, "runtime.toml"))
-	s.mu.Lock()
-	if clear {
-		s.snap.ActiveProfileID = ""
-	}
-	s.snap.ObservedState = "Stopped"
-	s.snap.LastError = ""
-	s.advanceLocked("state")
-	s.mu.Unlock()
-	s.log("info", "核心已停止")
-	return e
-}
-func (s *Service) watch(proc *coreadapter.Process, id string) {
-	defer s.wg.Done()
-	select {
-	case <-s.ctx.Done():
-		return
-	case <-proc.Done:
-	}
-	s.mu.Lock()
-	if s.process != proc || s.closed || s.snap.DesiredState != "Running" {
-		s.mu.Unlock()
-		return
-	}
-	s.process = nil
-	s.failures++
-	tries := s.failures
-	s.clearSampleLocked()
-	if tries > 3 {
-		s.snap.ObservedState = "Failed"
-		s.snap.LastError = "核心连续退出，自动恢复已停止"
-		s.advanceLocked("state")
-		s.mu.Unlock()
-		return
-	}
-	s.snap.ObservedState = "Backoff"
-	s.advanceLocked("state")
-	s.mu.Unlock()
-	s.log("warning", "核心意外退出，准备有限重试")
-	select {
-	case <-s.ctx.Done():
-		return
-	case <-time.After(time.Duration(1<<tries) * time.Second):
-	}
-	s.lifeMu.Lock()
-	defer s.lifeMu.Unlock()
-	s.mu.Lock()
-	resume := !s.closed && s.snap.DesiredState == "Running" && s.snap.ActiveProfileID == id
-	if resume {
-		s.snap.ObservedState = "Starting"
-	}
-	s.mu.Unlock()
-	if resume {
-		_ = s.start(id)
-	}
-}
-
-// recoveryTarget respects same-boot manual stop even if the profile enables boot autoconnect.
-func recoveryTarget(profiles []domain.Profile, saved *desired, currentBoot string) string {
-	if currentBoot == "" {
-		return ""
-	}
-	if saved != nil && currentBoot != "" && saved.BootID == currentBoot {
-		if saved.State == "Running" {
-			for _, p := range profiles {
-				if p.ID == saved.ProfileID {
-					return p.ID
-				}
-			}
-		}
-		return ""
-	}
-	for _, p := range profiles {
-		if p.Autoconnect {
-			return p.ID
-		}
-	}
-	return ""
 }
 
 // readPrivateJSON checks file type, permissions and size before allocating its contents.

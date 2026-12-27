@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -33,11 +34,20 @@ func (a *App) trayStatus() string {
 		}
 		return "等待同步"
 	}
-	status := stateLabel(a.snapshot.ObservedState)
-	if a.hasSample() && a.snapshot.ObservedState == "Running" {
-		status += " · 在线对端 " + a.peerCount()
+	count, peers := 0, 0
+	for _, n := range a.snapshot.Networks {
+		if n.ObservedState == "Running" {
+			count++
+			peers += max(n.PeersTotal, len(n.Peers))
+		}
 	}
-	return status
+	if count > 0 {
+		return fmt.Sprintf("运行中 %d 个网络 · 在线对端 %d", count, peers)
+	}
+	if ps := a.visibleNetworks(); len(ps) > 0 {
+		return stateLabel(a.state(ps[0].ID).ObservedState)
+	}
+	return "已停止"
 }
 
 func (a *App) updateTray() {
@@ -45,7 +55,12 @@ func (a *App) updateTray() {
 		return
 	}
 	tip := "EasyTier Desktop · " + a.trayStatus()
-	if tip != a.trayTip {
+	var key string
+	for _, p := range a.visibleNetworks() {
+		key += p.ID + p.Name + a.state(p.ID).ObservedState
+	}
+	if tip != a.trayTip || key != a.trayNetworks {
+		a.trayNetworks = key
 		a.tray.SetToolTip(tip)
 		a.trayTip = tip
 		if macPortable {
@@ -77,11 +92,13 @@ func (a *App) trayMenu() *mygo.Menu {
 			a.showWindow()
 		}},
 	}
-	if a.connected && a.snapshot.ObservedState == "Running" {
-		active := a.snapshot.ActiveProfileID
-		items = append(items, &mygo.MenuItem{Label: "断开网络", Disabled: a.busy && !macPortable, Click: func(*mygo.MenuItem, *mygo.Window) {
-			if a.connected && a.snapshot.ObservedState == "Running" && a.snapshot.ActiveProfileID == active && !a.busy {
-				a.lifecycle("StopNetwork", Profile{})
+	for _, p := range a.visibleNetworks() {
+		if !a.connected || !isActive(a.state(p.ID).ObservedState) {
+			continue
+		}
+		items = append(items, &mygo.MenuItem{Label: "断开 · " + p.Name, Disabled: a.busy && !macPortable, Click: func(*mygo.MenuItem, *mygo.Window) {
+			if a.connected && isActive(a.state(p.ID).ObservedState) && !a.busy {
+				a.lifecycle("StopNetwork", p)
 			}
 		}})
 	}

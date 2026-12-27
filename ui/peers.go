@@ -12,35 +12,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Show the running profile even if another configuration is selected for the next connection.
-func (a *App) displayProfile() (Profile, bool) {
-	if id := a.snapshot.ActiveProfileID; id != "" && a.snapshot.ObservedState != "Stopped" && a.snapshot.ObservedState != "Failed" {
-		for _, p := range a.profiles {
-			if p.ID == id {
-				return p, true
-			}
-		}
-		return Profile{}, false
-	}
-	return a.current()
+func (a networkView) hasSample() bool {
+	return a.connected && a.data.ObservedState == "Running" &&
+		(a.data.SampledAt != "" || len(a.data.Peers) > 0)
 }
 
-func (a *App) hasSample() bool {
-	return a.connected && (a.snapshot.ObservedState == "Running" || a.snapshot.ObservedState == "") &&
-		(a.snapshot.SampledAt != "" || len(a.snapshot.Peers) > 0)
-}
-
-func (a *App) peerCount() string {
+func (a networkView) peerCount() string {
 	if !a.hasSample() {
 		return "—"
 	}
-	return fmt.Sprint(max(a.snapshot.PeersTotal, len(a.snapshot.Peers)))
+	return fmt.Sprint(max(a.data.PeersTotal, len(a.data.Peers)))
 }
 
-func (a *App) overview(c *ui.Context) {
+func (app *App) overview(c *ui.Context) {
+	a := app.networkView(c)
+	if a.all {
+		a.allOverview(c)
+		return
+	}
 	p, ok := a.displayProfile()
-	state := a.snapshot.ObservedState
-	active := state != "" && state != "Stopped" && state != "Failed"
+	state := a.data.ObservedState
+	active := isActive(state)
 	title := p.Name
 	if !ok {
 		title = "尚未选择网络"
@@ -48,7 +40,7 @@ func (a *App) overview(c *ui.Context) {
 	status := stateLabel(state)
 	if !a.connected {
 		status = "等待同步"
-	} else if state == "Running" && a.hasSample() && len(a.snapshot.Peers) == 0 {
+	} else if state == "Running" && a.hasSample() && len(a.data.Peers) == 0 {
 		status = "等待对端"
 	}
 	t := c.Theme()
@@ -57,7 +49,7 @@ func (a *App) overview(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, title).FontSize(21).Bold().TextColor(t.Text).MaxLines(1).Ellipsis("…").Shrink(1).Tooltip(title)
 				statusColor := kit.ColorDefault
-				if a.hasSample() && len(a.snapshot.Peers) > 0 {
+				if a.hasSample() && len(a.data.Peers) > 0 {
 					statusColor = kit.ColorSuccess
 				} else if a.connected && state == "Failed" {
 					statusColor = kit.ColorDanger
@@ -72,7 +64,7 @@ func (a *App) overview(c *ui.Context) {
 				info = "网络名称  " + p.NetworkName + "    ·    对端地址  " + fmt.Sprint(len(p.Peers))
 			}
 			if a.hasSample() {
-				info = "本机  " + placeholder(a.snapshot.Node.Hostname) + "    ·    Peer ID  " + placeholder(a.snapshot.Node.PeerID)
+				info = "本机  " + placeholder(a.data.Node.Hostname) + "    ·    Peer ID  " + placeholder(a.data.Node.PeerID)
 			}
 			ui.Text(c, info).TextColor(t.TextMuted).FontSize(13).MaxLines(1).Ellipsis("…").Tooltip(info)
 		}
@@ -110,9 +102,9 @@ func (a *App) overview(c *ui.Context) {
 		if ok || active {
 			ip, rx, tx := "—", "—", "—"
 			if a.hasSample() {
-				ip = placeholder(a.snapshot.Node.IPv4)
-				rx = byteLabel(a.snapshot.Traffic.RX)
-				tx = byteLabel(a.snapshot.Traffic.TX)
+				ip = placeholder(a.data.Node.IPv4)
+				rx = byteLabel(a.data.Traffic.RX)
+				tx = byteLabel(a.data.Traffic.TX)
 			}
 			metrics := []struct {
 				key, value string
@@ -149,11 +141,11 @@ func (a *App) overview(c *ui.Context) {
 	if !a.connected {
 		return
 	}
-	if a.snapshot.LastError != "" {
-		a.banner(c, "网络状态异常", a.snapshot.LastError, kit.ColorWarning)
+	if a.data.LastError != "" {
+		a.banner(c, "网络状态异常", a.data.LastError, kit.ColorWarning)
 	}
 	if a.hasSample() {
-		a.overviewStats(c)
+		a.overviewStats(c, a.profile.ID)
 	}
 	a.peerPanel(c, true)
 	if ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
@@ -204,7 +196,7 @@ func routeLabel(cost string) string {
 }
 
 func (p Peer) matches(query string) bool {
-	for _, value := range []string{p.Hostname, p.IPv4, p.ID, p.Protocol, p.Route, routeLabel(p.Route), p.NAT, p.Version} {
+	for _, value := range []string{p.Hostname, p.IPv4, p.ID, p.Protocol, p.Route, routeLabel(p.Route), p.NAT, p.Version, p.networkName} {
 		if strings.Contains(strings.ToLower(value), query) {
 			return true
 		}
@@ -212,7 +204,8 @@ func (p Peer) matches(query string) bool {
 	return false
 }
 
-func (a *App) nodes(c *ui.Context) {
+func (app *App) nodes(c *ui.Context) {
+	a := app.networkView(c)
 	a.peerPanel(c, false)
 	if a.connected {
 		if p, ok := a.displayProfile(); ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
@@ -221,9 +214,9 @@ func (a *App) nodes(c *ui.Context) {
 	}
 }
 
-func (a *App) peerPanel(c *ui.Context, preview bool) {
+func (a networkView) peerPanel(c *ui.Context, preview bool) {
 	t := c.Theme()
-	s := a.snapshot
+	s := a.data
 	kit.Card(c, kit.CardOptions{}, func() {
 		ui.Row(c).FillWidth().Gap(10).Padding(13, 16).AlignItems(ui.Center).Children(func() {
 			heading := "在线节点"
@@ -232,6 +225,9 @@ func (a *App) peerPanel(c *ui.Context, preview bool) {
 					heading = profile.Name
 				} else {
 					heading = "对端设备"
+					if a.all {
+						heading = "全部网络"
+					}
 				}
 			}
 			ui.Text(c, heading).FontSize(17).Bold().TextColor(t.Text).Shrink(1).MaxLines(1).Ellipsis("…").Tooltip(heading)
@@ -346,7 +342,7 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide, preview bool) {
 		rx = "—"
 		tx = "—"
 	}
-	ui.Column(c.Key("peer-"+p.ID)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(10, 16).Gap(5).Children(func() {
+	ui.Column(c.Key("peer-"+p.networkID+"-"+p.ID)).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(10, 16).Gap(5).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			pair := func(width float32, top, bottom string, color ui.Color) {
 				col := ui.Column(c).Gap(4)
@@ -360,10 +356,14 @@ func (a *App) peerRow(c *ui.Context, p Peer, wide, preview bool) {
 					ui.Text(c, bottom).FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…").Tooltip(bottom)
 				})
 			}
-			pair(0, placeholder(p.Hostname), placeholder(p.ID), t.Text)
+			identity := placeholder(p.ID)
+			if p.networkName != "" {
+				identity = p.networkName + " · " + identity
+			}
+			pair(0, placeholder(p.Hostname), identity, t.Text)
 			ui.Column(c).Width(130).Children(func() {
 				if net.ParseIP(p.IPv4).To4() != nil {
-					if kit.Button(c.Key("ip-"+p.ID), kit.ButtonOptions{Label: p.IPv4, Variant: kit.ButtonLink, Size: theme.ButtonSmall, Tooltip: "点击复制虚拟 IP", FullWidth: true}).TextColor(t.Accent).Clicked() {
+					if kit.Button(c.Key("ip-"+p.networkID+"-"+p.ID), kit.ButtonOptions{Label: p.IPv4, Variant: kit.ButtonLink, Size: theme.ButtonSmall, Tooltip: "点击复制虚拟 IP", FullWidth: true}).TextColor(t.Accent).Clicked() {
 						c.WriteClipboard(p.IPv4)
 						c.Toast("已复制 " + p.IPv4)
 					}

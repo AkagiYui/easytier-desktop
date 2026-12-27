@@ -13,7 +13,7 @@ import (
 )
 
 type statistics struct {
-	history   metricHistory
+	histories map[string]*metricHistory
 	window    time.Duration
 	collapsed bool
 }
@@ -100,12 +100,16 @@ func (p plotSpec) legend(c *ui.Context) {
 }
 
 // The overview owns the charts and keeps the peer list accessible when folded.
-func (a *App) overviewStats(c *ui.Context) {
+func (a *App) overviewStats(c *ui.Context, id string) {
 	s := &a.stats
+	history := s.histories[id]
+	if history == nil {
+		return
+	}
 	if s.window == 0 {
 		s.window = 5 * time.Minute
 	}
-	samples := s.history.recent(s.window)
+	samples := history.recent(s.window)
 	if len(samples) == 0 {
 		return
 	}
@@ -132,7 +136,7 @@ func (a *App) overviewStats(c *ui.Context) {
 					label := fmt.Sprintf("%d 分钟", n)
 					if action(c, "stats-"+label, label, variant, nil, false) {
 						s.window = window
-						samples = s.history.recent(window)
+						samples = history.recent(window)
 					}
 				}
 			}

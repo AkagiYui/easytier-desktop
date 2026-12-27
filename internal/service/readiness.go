@@ -43,7 +43,7 @@ func ProbeLocalRPC(parent context.Context, a *coreadapter.Adapter, state string)
 	if err = a.Validate(ctx, filename); err != nil {
 		return err
 	}
-	proc, err := a.Start(ctx, filename, rpc, io.Discard)
+	proc, err := a.Start(ctx, filename, rpc, "", io.Discard)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (s *Service) verifyLocalRPC() error {
 }
 
 // The management socket may be ready before the tunnel receives an address.
-func interfaceReady(ipv4 string) bool {
+func interfaceReady(ipv4, device string) bool {
 	host, _, _ := strings.Cut(ipv4, "/")
 	ip := net.ParseIP(host).To4()
 	if ip == nil || ip.IsUnspecified() {
@@ -92,7 +92,7 @@ func interfaceReady(ipv4 string) bool {
 		}
 		return false
 	}
-	nic, err := net.InterfaceByName(coreadapter.TUNName)
+	nic, err := net.InterfaceByName(device)
 	return err == nil && hasTunnelAddress(nic, ip)
 }
 

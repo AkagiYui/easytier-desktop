@@ -134,7 +134,7 @@ func (s *Service) samplingIntervalLocked(now time.Time) time.Duration {
 	return 10 * time.Second
 }
 
-// sampleLoop samples one shared cache at foreground/background cadence, independent of GUI components.
+// sampleLoop dispatches at most one query per network at foreground/background cadence, independent of GUI components.
 func (s *Service) sampleLoop() {
 	defer s.wg.Done()
 	timer := time.NewTimer(10 * time.Second)
@@ -163,27 +163,62 @@ func (s *Service) sampleLoop() {
 			s.snap.SamplingIntervalSeconds = int(interval / time.Second)
 			s.advanceLocked("sampling")
 		}
-		p, rpc, instance := s.process, s.rpc, s.instance
-		state := s.snap.ObservedState
-		s.mu.Unlock()
-		if p != nil && state == "Running" {
-			n, peers, t, e := s.adapter.Query(s.ctx, rpc, instance)
-			s.mu.Lock()
-			if s.process == p && s.snap.ObservedState == "Running" {
-				if e != nil {
-					s.clearSampleLocked()
-					s.snap.LastError = "状态采样失败；当前节点数据不可用"
-				} else {
-					s.snap.Node = n
-					s.snap.Peers = peers
-					s.snap.Traffic = t
-					s.snap.LastError = ""
-					s.snap.SampledAt = time.Now().UTC().Format(time.RFC3339Nano)
-				}
-				s.advanceLocked("sample")
+		for _, n := range s.networks {
+			if n.sampling || n.process == nil || n.state.ObservedState != "Running" {
+				continue
 			}
-			s.mu.Unlock()
+			n.sampling = true
+			s.wg.Add(1)
+			go n.sample(n.run, n.rpc, n.instance)
 		}
+		s.mu.Unlock()
 		timer.Reset(interval)
+	}
+}
+
+func (n *networkRuntime) sample(run context.Context, rpc, instance string) {
+	defer n.wg.Done()
+	node, peers, traffic, err := n.adapter.Query(run, rpc, instance)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.sampling = false
+	if run.Err() != nil || n.instance != instance || n.state.ObservedState != "Running" {
+		return
+	}
+	if err != nil {
+		n.clearSampleLocked()
+		n.state.LastError = "状态采样失败，当前节点数据不可用"
+	} else {
+		if node.IPv4 != "" && node.IPv4 != n.assigned {
+			if reason := n.addressConflictLocked(n.profile, node.IPv4); reason != "" {
+				// An address acquired after startup must not displace another network.
+				n.state.ObservedState = "Stopping"
+				n.state.LastError = reason
+				n.clearSampleLocked()
+				n.advanceLocked("state")
+				n.wg.Add(1)
+				go n.rejectAddress(run, reason)
+				return
+			}
+			n.assigned = node.IPv4
+		}
+		n.state.Node = node
+		n.state.Peers = peers
+		n.state.Traffic = traffic
+		n.state.LastError = ""
+		n.state.SampledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	n.advanceLocked("sample")
+}
+
+func (n *networkRuntime) rejectAddress(run context.Context, reason string) {
+	defer n.wg.Done()
+	n.lifeMu.Lock()
+	defer n.lifeMu.Unlock()
+	if run.Err() != nil {
+		return
+	}
+	if n.stop(false) == nil {
+		n.fail(reason)
 	}
 }

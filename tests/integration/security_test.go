@@ -25,7 +25,7 @@ func TestStopAfterDesiredWriteFailure(t *testing.T) {
 	f := newFixture(t)
 	p := create(t, f, "Stop failure injection")
 	call(t, f.client, "StartNetwork", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, nil)
-	awaitState(t, f, "Running")
+	awaitState(t, f, p.ID, "Running")
 	owned := findOwnedCore(t, f.stateDir)
 	if len(owned) != 1 {
 		t.Fatalf("expected one verified Core before fault, got %d", len(owned))
@@ -39,8 +39,8 @@ func TestStopAfterDesiredWriteFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = f.client.Call(ctx, "StopNetwork", map[string]any{}, nil)
-	_ = f.client.Call(ctx, "StopNetwork", map[string]any{}, nil)
+	_ = f.client.Call(ctx, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
+	_ = f.client.Call(ctx, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
 	// Storage remains broken here: disconnect must still terminate the actual Core.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -54,7 +54,7 @@ func TestStopAfterDesiredWriteFailure(t *testing.T) {
 				}
 			}
 		}
-		snap := snapshot(t, f)
+		snap := snapshot(t, f).Networks[p.ID]
 		if !live && snap.ObservedState != "Running" && snap.ObservedState != "Starting" && snap.ObservedState != "Stopping" {
 			break
 		}
@@ -70,9 +70,9 @@ func TestStopAfterDesiredWriteFailure(t *testing.T) {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	call(t, f.client, "StopNetwork", map[string]any{}, nil)
-	awaitState(t, f, "Stopped")
-	if got := snapshot(t, f).DesiredState; got != "Stopped" {
+	call(t, f.client, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
+	awaitState(t, f, p.ID, "Stopped")
+	if got := snapshot(t, f).Networks[p.ID].DesiredState; got != "Stopped" {
 		t.Fatalf("manual stop intent lost: %s", got)
 	}
 }
@@ -82,21 +82,21 @@ func TestStopDuringRestart(t *testing.T) {
 	f := newFixture(t)
 	p := create(t, f, "Restart cancellation")
 	call(t, f.client, "StartNetwork", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, nil)
-	awaitState(t, f, "Running")
+	awaitState(t, f, p.ID, "Running")
 	for i := 0; i < 5; i++ {
 		call(t, f.client, "RestartNetwork", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, nil)
 		// Issue stop while restart is in flight, including the stop/start transition.
 		time.Sleep(time.Duration(i*10) * time.Millisecond)
-		call(t, f.client, "StopNetwork", map[string]any{}, nil)
-		awaitState(t, f, "Stopped")
+		call(t, f.client, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
+		awaitState(t, f, p.ID, "Stopped")
 		time.Sleep(150 * time.Millisecond)
-		s := snapshot(t, f)
+		s := snapshot(t, f).Networks[p.ID]
 		if s.DesiredState != "Stopped" || s.ObservedState != "Stopped" {
 			t.Fatalf("restart overrode manual stop: %+v", s)
 		}
 		if i < 4 {
 			call(t, f.client, "StartNetwork", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, nil)
-			awaitState(t, f, "Running")
+			awaitState(t, f, p.ID, "Running")
 		}
 	}
 }
@@ -260,7 +260,7 @@ func TestHostileConfigInputsCannotReachFilesOrCommands(t *testing.T) {
 		t.Fatal("hostile API input modified outside file")
 	}
 	s := snapshot(t, f)
-	if s.ObservedState != "Stopped" || s.ActiveProfileID != "" {
+	if len(s.Networks) != 0 {
 		t.Fatal("hostile request started a Core")
 	}
 }

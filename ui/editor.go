@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"fmt"
+	"net/netip"
+	"net/url"
+
 	"strings"
 
 	"easytier.desktop/internal/domain"
@@ -24,7 +27,7 @@ func (a *App) dirty() bool {
 }
 
 func (a *App) editingActive() bool {
-	return a.connected && a.draft.ID != "" && a.draft.ID == a.snapshot.ActiveProfileID && a.snapshot.ObservedState == "Running"
+	return a.connected && a.draft.ID != "" && a.state(a.draft.ID).ObservedState == "Running"
 }
 
 func (a *App) endEdit() {
@@ -281,7 +284,8 @@ func (a *App) editor(c *ui.Context) {
 				ui.Text(c, "TCP / UDP / WG / WS / WSS / QUIC").FontSize(12).TextColor(c.Theme().TextMuted)
 			}
 			if strings.TrimSpace(a.listenText) == "" && action(c, "fill-listeners", "填入默认监听", kit.ButtonOutline, nil, a.busy) {
-				a.listenText = "tcp://0.0.0.0:11010\nudp://0.0.0.0:11010"
+				port := a.defaultListenerPort()
+				a.listenText = fmt.Sprintf("tcp://0.0.0.0:%d\nudp://0.0.0.0:%d", port, port)
 			}
 		})
 		area := func(key, label string, value *string, hint, msg string) {
@@ -332,4 +336,36 @@ func (a *App) editorActions(c *ui.Context) {
 			a.saveProfile(true)
 		}
 	})
+}
+
+// Suggest a pair of ports without changing user-entered or imported listeners.
+// The helper authoritatively checks the running profiles at connection time.
+func (a *App) defaultListenerPort() int {
+	reserved := map[int]bool{}
+	reserve := func(addr string) {
+		if ap, err := netip.ParseAddrPort(addr); err == nil {
+			reserved[int(ap.Port())] = true
+		}
+	}
+	for _, p := range a.profiles {
+		if p.ID != a.draft.ID {
+			for _, raw := range p.Listeners {
+				if u, err := url.Parse(raw); err == nil {
+					reserve(u.Host)
+				}
+			}
+		}
+		reserved[int(p.SOCKS5Port)] = true
+		for _, f := range p.Forwards {
+			reserve(f.Bind)
+		}
+		if p.Features.Portal.Enabled {
+			reserve(p.Features.Portal.Listen)
+		}
+	}
+	port := 11010
+	for reserved[port] {
+		port++
+	}
+	return port
 }

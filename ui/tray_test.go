@@ -46,19 +46,19 @@ func TestPortableTrayState(t *testing.T) {
 	for _, item := range a.trayMenu().Items() {
 		actions[item.Label] = item
 	}
-	for _, name := range []string{"显示主窗口", "在线节点", "断开网络", "退出并断网"} {
+	for _, name := range []string{"显示主窗口", "在线节点", "断开 · 开发组内网", "退出并断网"} {
 		if actions[name] == nil || actions[name].Click == nil {
 			t.Fatal(name)
 		}
 	}
 	a.connected = false
 	a.connectionStatus = "exited"
-	actions["断开网络"].Click(nil, nil)
+	actions["断开 · 开发组内网"].Click(nil, nil)
 	if a.busy || a.trayStatus() != "网络进程已退出" {
 		t.Fatal("stale tray state")
 	}
 	for _, item := range a.trayMenu().Items() {
-		if item.Label == "断开网络" {
+		if item.Label == "断开 · 开发组内网" {
 			t.Fatal("stale menu action")
 		}
 	}

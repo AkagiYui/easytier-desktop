@@ -3,8 +3,8 @@ package protocol
 
 import "encoding/json"
 
-const Major = 1
-const Minor = 1
+const Major = 2
+const Minor = 0
 const MaxMessage = 256 << 10
 
 // Request is one bounded, authenticated local request. ID is also its idempotency key.

@@ -14,10 +14,11 @@ import (
 
 func peerExample() *App {
 	p := Profile{ID: "test", Name: "开发组内网", NetworkName: "office-mesh", Peers: []string{"udp://192.0.2.14:11010", "tcp://192.0.2.14:11010"}, Listeners: []string{"udp://0.0.0.0:11010", "tcp://0.0.0.0:11010"}}
-	a := &App{page: "overview", connected: true, portable: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, selected: p.ID, operation: Operation{ID: "a", Status: "Succeeded"}, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
-	s := &a.snapshot
+	a := &App{page: "overview", connected: true, portable: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, selected: p.ID, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
+	s := &NetworkState{}
+	a.snapshot.Networks = map[string]*NetworkState{p.ID: s}
 	s.ObservedState = "Running"
-	s.ActiveProfileID = p.ID
+
 	s.SampledAt = a.lastContact.Format(time.RFC3339)
 	s.Node.Hostname = "Studio-PC"
 	s.Node.PeerID = "387429615"
@@ -147,15 +148,15 @@ func TestRenderPeerPreview(t *testing.T) {
 			}
 		}
 		if layout.page == "start" {
-			a.snapshot = Snapshot{ObservedState: "Stopped"}
+			a.snapshot = Snapshot{}
 			a.profiles = nil
 			a.selected = ""
 			a.page = "overview"
 		}
 		if layout.page == "empty" {
 			a.page = "overview"
-			a.snapshot.Peers = nil
-			a.snapshot.PeersTotal = 0
+			a.snapshot.Networks["test"].Peers = nil
+			a.snapshot.Networks["test"].PeersTotal = 0
 		}
 		tt := ui.NewTester(a.view, layout.width, layout.height)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
@@ -173,15 +174,15 @@ func TestRenderPeerPreview(t *testing.T) {
 
 func TestConfiguredPeersAreNotOnline(t *testing.T) {
 	a := peerExample()
-	a.snapshot.Peers = nil
-	a.snapshot.PeersTotal = 0
+	a.snapshot.Networks["test"].Peers = nil
+	a.snapshot.Networks["test"].PeersTotal = 0
 	tt := ui.NewTester(a.view, 900, 600)
-	if a.peerCount() != "0" || !tt.HasText("等待对端") || !tt.HasText(a.profiles[0].Peers[0]) {
+	if (networkView{App: a, data: a.state("test")}).peerCount() != "0" || !tt.HasText("等待对端") || !tt.HasText(a.profiles[0].Peers[0]) {
 		t.Fatal(tt.Texts())
 	}
-	a.snapshot.SampledAt = ""
+	a.snapshot.Networks["test"].SampledAt = ""
 	tt.Frame()
-	if a.peerCount() != "—" || !tt.HasText("暂时无法读取节点，正在重新采样。") {
+	if (networkView{App: a, data: a.state("test")}).peerCount() != "—" || !tt.HasText("暂时无法读取节点，正在重新采样。") {
 		t.Fatal(tt.Texts())
 	}
 }
@@ -195,13 +196,13 @@ func TestPeerMetadataPrivacyAndRouting(t *testing.T) {
 		t.Fatal("wrong active profile")
 	}
 	for _, filter := range []string{"p2p", "直连", "tcp", "10.126.0.3", "217564724"} {
-		if !a.snapshot.Peers[1].matches(filter) {
+		if !a.snapshot.Networks["test"].Peers[1].matches(filter) {
 			t.Fatal("lost filter: ", filter)
 		}
 	}
 	a.connected = false
 	tt.Frame()
-	if tt.HasText(a.snapshot.Node.IPv4) || tt.HasText(a.snapshot.Peers[0].Hostname) || tt.HasText(a.profiles[0].Peers[0]) {
+	if tt.HasText(a.snapshot.Networks["test"].Node.IPv4) || tt.HasText(a.snapshot.Networks["test"].Peers[0].Hostname) || tt.HasText(a.profiles[0].Peers[0]) {
 		t.Fatal("stale network details")
 	}
 }

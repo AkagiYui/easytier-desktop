@@ -98,11 +98,11 @@ func snapshot(t *testing.T, f *fixture) domain.Snapshot {
 	call(t, f.client, "Snapshot", map[string]any{}, &s)
 	return s
 }
-func awaitState(t *testing.T, f *fixture, want string) domain.Snapshot {
+func awaitState(t *testing.T, f *fixture, id, want string) domain.NetworkState {
 	t.Helper()
 	deadline := time.Now().Add(25 * time.Second)
 	for {
-		s := snapshot(t, f)
+		s := snapshot(t, f).Networks[id]
 		if strings.EqualFold(s.ObservedState, want) {
 			return s
 		}
@@ -125,8 +125,8 @@ func TestRealLifecycle(t *testing.T) {
 	if started["operation_id"] == nil {
 		t.Fatal("start must return operation ID")
 	}
-	s := awaitState(t, f, "Running")
-	if s.ActiveProfileID != p.ID {
+	s := awaitState(t, f, p.ID, "Running")
+	if s.Node.InstanceID == "" {
 		t.Fatal("wrong active profile")
 	}
 	if s.Node.Hostname != "integration-node" {
@@ -135,7 +135,7 @@ func TestRealLifecycle(t *testing.T) {
 	// Each IPC call closes its connection; creating a new client models reopening GUI.
 	f.client = ipc.New(f.endpoint)
 	time.Sleep(300 * time.Millisecond)
-	s = snapshot(t, f)
+	s = snapshot(t, f).Networks[p.ID]
 	if !strings.EqualFold(s.ObservedState, "Running") {
 		t.Fatal("disconnect stopped network")
 	}
@@ -150,19 +150,20 @@ func TestRealLifecycle(t *testing.T) {
 		}
 	}
 	second := create(t, f, "Second configuration")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := f.client.Call(ctx, "StartNetwork", map[string]any{"profile_id": second.ID, "expected_revision": second.Revision}, nil)
-	if err == nil {
-		t.Fatal("second active profile accepted")
+	call(t, f.client, "StartNetwork", map[string]any{"profile_id": second.ID, "expected_revision": second.Revision}, nil)
+	other := awaitState(t, f, second.ID, "Running")
+	if other.Node.InstanceID == s.Node.InstanceID {
+		t.Fatal("shared instance identity")
 	}
-	if snapshot(t, f).ActiveProfileID != p.ID {
-		t.Fatal("active profile changed on rejected start")
+	call(t, f.client, "StopNetwork", map[string]any{"profile_id": second.ID}, nil)
+	awaitState(t, f, second.ID, "Stopped")
+	if snapshot(t, f).Networks[p.ID].Node.InstanceID != s.Node.InstanceID {
+		t.Fatal("unrelated network stopped")
 	}
-	call(t, f.client, "StopNetwork", map[string]any{}, nil)
-	awaitState(t, f, "Stopped")
+	call(t, f.client, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
+	awaitState(t, f, p.ID, "Stopped")
 	time.Sleep(300 * time.Millisecond)
-	if !strings.EqualFold(snapshot(t, f).ObservedState, "Stopped") {
+	if !strings.EqualFold(snapshot(t, f).Networks[p.ID].ObservedState, "Stopped") {
 		t.Fatal("manual stop restarted")
 	}
 }
@@ -185,13 +186,13 @@ func TestRevisionImportAndProtocol(t *testing.T) {
 	if r.Error == nil || r.Error.Code != "VERSION_MISMATCH" {
 		t.Fatalf("incompatible write accepted: %+v", r)
 	}
-	r = rawRequest(t, f.endpoint, protocol.Request{Major: 1, ID: "unknown-method", Method: "RunCommand", Params: json.RawMessage(`{}`)})
+	r = rawRequest(t, f.endpoint, protocol.Request{Major: protocol.Major, ID: "unknown-method", Method: "RunCommand", Params: json.RawMessage(`{}`)})
 	if r.Error == nil {
 		t.Fatal("unknown execution method accepted")
 	}
 	// Known request ID retries must not produce duplicate saved profiles.
 	payload, _ := json.Marshal(map[string]any{"profile": domain.Profile{Name: "Idempotent", NetworkName: "isolated", Hostname: "test"}, "secret": testSecret, "expected_revision": 0})
-	req := protocol.Request{Major: 1, ID: "stable-save-request", Method: "SaveProfile", Params: payload}
+	req := protocol.Request{Major: protocol.Major, ID: "stable-save-request", Method: "SaveProfile", Params: payload}
 	a, b := rawRequest(t, f.endpoint, req), rawRequest(t, f.endpoint, req)
 	ab, _ := json.Marshal(a)
 	bb, _ := json.Marshal(b)
@@ -352,7 +353,7 @@ func TestHelperCrashReapsCore(t *testing.T) {
 	}
 	p := create(t, f, "Crash recovery")
 	call(t, f.client, "StartNetwork", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, nil)
-	awaitState(t, f, "Running")
+	awaitState(t, f, p.ID, "Running")
 	// Enumerate only direct children of the known Helper's threads, then require
 	// both the fixed Core path and this test's private state path in command line.
 	children := []int{}
@@ -464,11 +465,11 @@ func TestHelperCrashReapsCore(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	f.client = ipc.New(endpoint)
-	restored := awaitState(t, f, "Running")
-	if restored.ActiveProfileID != p.ID {
+	restored := awaitState(t, f, p.ID, "Running")
+	if restored.Node.InstanceID == "" {
 		t.Fatal("same-boot desired instance not restored")
 	}
-	call(t, f.client, "StopNetwork", map[string]any{}, nil)
-	awaitState(t, f, "Stopped")
+	call(t, f.client, "StopNetwork", map[string]any{"profile_id": p.ID}, nil)
+	awaitState(t, f, p.ID, "Stopped")
 
 }
