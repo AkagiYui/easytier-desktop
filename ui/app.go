@@ -38,6 +38,7 @@ type App struct {
 	savedIP                                   string
 	revealSecret, submitted                   bool
 	tray                                      *mygo.Tray
+	windowsCaption                            bool
 	trayTip                                   string
 	refreshing                                atomic.Bool
 	foreground                                atomic.Bool
@@ -91,7 +92,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R19"
+		title += " · 便携版 R20"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -111,7 +112,15 @@ func openWindow(client Caller, test, portable bool) *App {
 	if prefErr != nil && dirErr == nil {
 		a.problem = "本地外观设置损坏，已恢复默认外观；网络配置不受影响。"
 	}
-	a.win = mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view)})
+	a.windowsCaption = runtime.GOOS == "windows"
+	options := mygo.WindowOptions{Title: title, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view),
+		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: a.windowsCaption}
+	if runtime.GOOS == "darwin" {
+		options.TitleBarStyle = mygo.TitleBarHiddenInset
+	}
+	a.win = mygo.NewWindow(options)
+	a.win.OnMaximize(a.win.Invalidate)
+	a.win.OnUnmaximize(a.win.Invalidate)
 	if portable {
 		a.installExitConfirmation()
 		a.installTray()
@@ -555,9 +564,10 @@ func action(c *ui.Context, key, label string, variant kit.ButtonVariant, icon *u
 func (a *App) sidebar(c *ui.Context) {
 	t := theme.Colors(c)
 	width := navigationWidth(c)
-	if width == railWidth {
-		ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(12, 9).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
+	top := c.TitleBar().Bottom
+	if compactNavigation(c) {
+		ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(max(12, top+8), 9, 12, 9).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).DragWindow().Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
 				ui.Icon(c, lucide.Waypoints()).Size(23, 23).TextColor(t.PrimaryForeground)
 			})
 			a.navigation(c, true)
@@ -570,9 +580,9 @@ func (a *App) sidebar(c *ui.Context) {
 		})
 		return
 	}
-	ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(22, 13, 16).Gap(5).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(0, 6, 23).Children(func() {
-			ui.Box(c).Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
+	ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(max(22, top+12), 13, 16).Gap(5).Children(func() {
+		ui.Row(c).DragWindow().AlignItems(ui.Center).Gap(10).Padding(0, 6, 23).Children(func() {
+			ui.Box(c).DragWindow().Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
 				ui.Icon(c, lucide.Waypoints()).Size(23, 23).TextColor(t.PrimaryForeground)
 			})
 			ui.Column(c).Gap(1).Children(func() {
@@ -597,14 +607,14 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R19").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R20").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
 }
 
 // The overview count replaces the static page title.
-func (a *App) topbar(c *ui.Context) {
+func (a *App) pageTitle() string {
 	title := map[string]string{"networks": "我的网络", "nodes": "在线节点", "logs": "运行日志", "settings": "设置与关于"}[a.page]
 	if a.page == "overview" {
 		title = "等待同步"
@@ -616,27 +626,7 @@ func (a *App) topbar(c *ui.Context) {
 			}
 		}
 	}
-	height := float32(62)
-	if _, h := c.Size(); h < 650 || stacked(c) {
-		height = 50
-	}
-	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Padding(8, gutter(c)).Background(c.Theme().Surface).Gap(12).Children(func() {
-		ui.Text(c, title).FontSize(20).Bold().TextColor(c.Theme().Text).Shrink(1).MaxLines(1).Ellipsis("…")
-		ui.Spacer(c)
-		text := "等待首次同步"
-		if !a.lastContact.IsZero() {
-			text = "上次同步 " + a.lastContact.Format("15:04:05")
-		}
-		if !stacked(c) {
-			ui.Text(c, text).FontSize(12).TextColor(c.Theme().TextMuted)
-		}
-		if a.tray != nil && action(c, "hide-tray", trayAction(), kit.ButtonOutline, lucide.ArrowDownToLine(), false) {
-			a.win.Update(a.hideToTray)
-		}
-		if action(c, "refresh", "重新检查", kit.ButtonOutline, lucide.RefreshCw(), a.busy) {
-			go a.refresh()
-		}
-	})
+	return title
 }
 
 func (a *App) banner(c *ui.Context, title, body string, status kit.StatusColor) {

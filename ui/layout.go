@@ -13,11 +13,13 @@ const (
 	railWidth       = 60
 )
 
+func compactNavigation(c *ui.Context) bool { w, _ := c.Size(); return w < 900 }
+
 // Use the space left after navigation and gutters for content breakpoints.
 func navigationWidth(c *ui.Context) float32 {
 	w, _ := c.Size()
-	if w < 900 {
-		return railWidth
+	if compactNavigation(c) {
+		return max(railWidth, c.TitleBar().Left+8)
 	}
 	if w < 1024 {
 		return 178

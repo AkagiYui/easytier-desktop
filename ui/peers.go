@@ -174,9 +174,6 @@ func (app *App) overview(c *ui.Context) {
 	if a.hasSample() {
 		a.overviewStats(c, a.profile.ID)
 	}
-	if ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
-		a.endpoints(c, p)
-	}
 	if a.portable && !active {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
 			ui.Icon(c, lucide.LockKeyhole()).Size(14, 14)
@@ -186,29 +183,6 @@ func (app *App) overview(c *ui.Context) {
 	if a.hello.SecurityWarning != "" {
 		a.banner(c, "安全与发布状态", a.hello.SecurityWarning, kit.ColorWarning)
 	}
-}
-
-func (a *App) endpoints(c *ui.Context, p Profile) {
-	t := c.Theme()
-	card(c, func() {
-		ui.Text(c, "配置中的地址").Bold().FontSize(15).TextColor(t.Text)
-		ui.Row(c).FillWidth().Gap(18).Children(func() {
-			for _, group := range []struct {
-				label string
-				items []string
-			}{{"对端地址", p.Peers}, {"本机监听", p.Listeners}} {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-					ui.Textf(c, "%s  ·  %d", group.label, len(group.items)).TextColor(t.TextMuted).FontSize(12)
-					if len(group.items) == 0 {
-						ui.Text(c, "未配置").TextColor(t.TextMuted)
-					}
-					for _, addr := range group.items {
-						ui.Text(c, addr).FontSize(13).TextColor(t.Text).Selectable().MaxLines(1).Ellipsis("…").Tooltip(addr)
-					}
-				})
-			}
-		})
-	})
 }
 
 func routeLabel(cost string) string {
@@ -233,11 +207,6 @@ func (p Peer) matches(query string) bool {
 func (app *App) nodes(c *ui.Context) {
 	a := app.networkView(c)
 	a.peerPanel(c)
-	if a.connected {
-		if p, ok := a.displayProfile(); ok && (len(p.Peers) > 0 || len(p.Listeners) > 0) {
-			a.endpoints(c, p)
-		}
-	}
 }
 
 func (a networkView) peerPanel(c *ui.Context) {

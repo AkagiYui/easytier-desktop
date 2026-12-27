@@ -104,6 +104,20 @@ func statsExample() *App {
 	return a
 }
 
+func savePreview(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	if dir := os.Getenv("ET_PREVIEW_DIR"); dir != "" {
+		f, err := os.Create(filepath.Join(dir, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+}
+
 func TestStatisticsViews(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
@@ -114,19 +128,7 @@ func TestStatisticsViews(t *testing.T) {
 		tt := ui.NewTester(a.view, tc.width, tc.height)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 		tt.Frame()
-		save := func() {
-			if dir := os.Getenv("ET_PREVIEW_DIR"); dir != "" {
-				f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", a.page, tc.width, tc.mode)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err = png.Encode(f, tt.Image()); err != nil {
-					t.Fatal(err)
-				}
-				f.Close()
-			}
-		}
-		save()
+		savePreview(t, tt, fmt.Sprintf("%s-%d-%s", a.page, tc.width, tc.mode))
 		if a.page != "overview" || tt.HasText("统计图表") || !tt.HasText("网络统计") || tt.HasText("office-nas") {
 			t.Fatal("expected charts without a peer table or standalone navigation", tt.Texts())
 		}
@@ -135,16 +137,28 @@ func TestStatisticsViews(t *testing.T) {
 				t.Fatal(tc.width, label, tt.Texts())
 			}
 		}
-		if tc.width == 1180 {
+		if tc.height >= 600 {
 			header, ok := tt.Find("收发速率")
 			if !ok {
 				t.Fatal("missing chart header")
+			}
+			next := "节点延迟"
+			if tc.width == 900 {
+				next = "节点数量"
+			}
+			before, ok := tt.Find(next)
+			if !ok {
+				t.Fatal("missing next row")
 			}
 			tt.Move(header.X+210, header.Y+90)
 			tt.Frame()
 			if !tt.HasText("接收:") || !tt.HasText("发送:") {
 				t.Fatal("hover lacks paired readings", tt.Texts())
 			}
+			if after, _ := tt.Find(next); before != after {
+				t.Fatalf("hover shifted row: %v -> %v", before, after)
+			}
+			savePreview(t, tt, fmt.Sprintf("hover-%d-%s", tc.width, tc.mode))
 			tt.Move(220, 55)
 			tt.Frame()
 			if tt.HasText("接收:") {
@@ -157,19 +171,8 @@ func TestStatisticsViews(t *testing.T) {
 		if err := tt.Click("15 分钟"); err != nil || a.stats.window != 15*time.Minute {
 			t.Fatal("window", err)
 		}
-		if err := tt.Click("收起"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if tt.HasText("节点延迟") || !tt.HasText("展开图表") || tt.HasText("office-nas") || !tt.HasText("KB/s") {
-			t.Fatal("folding failed", tt.Texts())
-		}
-		if err := tt.Click("展开图表"); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if !tt.HasText("节点延迟") || a.stats.window != 15*time.Minute || a.page != "overview" {
-			t.Fatal("expanding lost range or changed page")
+		if tt.HasText("展开图表") || tt.HasText("收起") || tt.HasText("配置中的地址") || !tt.HasText("节点延迟") {
+			t.Fatal("unexpected overview controls")
 		}
 		a.connected = false
 		tt.Frame()
@@ -207,5 +210,66 @@ func TestPartialAndIdleMetrics(t *testing.T) {
 		if rateLabel(v) != want {
 			t.Fatalf("rate %f = %s", v, rateLabel(v))
 		}
+	}
+}
+
+func TestChartSweep(t *testing.T) {
+	now := time.Unix(100, 0)
+	points := make([]metricSample, 4)
+	for i := range points {
+		points[i].at = now.Add(time.Duration(i) * 2 * time.Second)
+	}
+	var sweep chartSweep
+	if _, x := sweep.frame(points[:3], now, false); x != nil {
+		t.Fatal("animated initial view")
+	}
+	p, x := sweep.frame(points[1:], now, false)
+	if len(p) != 4 || x == nil || x.Min != -6 || x.Max != -2 {
+		t.Fatal("lost outgoing point", x)
+	}
+	_, x = sweep.frame(points[1:], now.Add(chartDuration/2), false)
+	if x == nil || x.Max <= -1 || x.Max >= 0 || x.Max-x.Min != 4 {
+		t.Fatal("expected eased movement", x)
+	}
+	p, x = sweep.frame(points[1:], now.Add(chartDuration), false)
+	if x != nil || len(p) != 3 {
+		t.Fatal("did not settle")
+	}
+	sweep = chartSweep{}
+	sweep.frame(points[:3], now, false)
+	if _, x = sweep.frame(points[1:], now, true); x != nil {
+		t.Fatal("ignores reduced motion")
+	}
+}
+
+func TestChartMotion(t *testing.T) {
+	a := statsExample()
+	tt := ui.NewTester(a.view, 1180, 820)
+	tt.SetPreferences(ui.Preferences{TextScale: 1})
+	tt.Frame()
+	reading := func() string {
+		texts := tt.Texts()
+		for i, text := range texts {
+			if text == "接收" && i+1 < len(texts) {
+				return texts[i+1]
+			}
+		}
+		t.Fatal("missing reading")
+		return ""
+	}
+	start := reading()
+	s := a.snapshot.Networks["test"]
+	s.SampledAt = a.lastContact.Add(2 * time.Second).Format(time.RFC3339Nano)
+	s.Traffic.RX += 16 << 20
+	a.stats.track(a.snapshot)
+	tt.Frame()
+	tt.Advance(chartDuration / 2)
+	tt.Frame()
+	mid := reading()
+	savePreview(t, tt, "chart-motion")
+	tt.Advance(chartDuration)
+	tt.Frame()
+	if end := reading(); end != "8 MB/s" || mid == start || mid == end || tt.HasText("图表数据暂不可用") {
+		t.Fatal(start, mid, end)
 	}
 }

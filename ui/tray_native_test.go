@@ -69,7 +69,7 @@ func TestMain(m *testing.M) {
 				menu := a.trayMenu()
 				a.tray.SetMenu(menu)
 				b := a.tray.Bounds()
-				a.hideToTray()
+				a.performCaptionAction(trayButton)
 				if b.Width == 0 || b.Height == 0 {
 					if (interactive && !a.win.IsVisible()) || a.problem == "" {
 						panic("unreachable window")
@@ -96,7 +96,7 @@ func TestMain(m *testing.M) {
 				p.DHCP = true
 				a.edit(p)
 				a.draft.Hostname = "test-device"
-				a.win.Close()
+				a.performCaptionAction(closeButton)
 				if !a.confirmExit || a.ctx.Err() != nil || a.exitApproved || !a.dirty() {
 					panic("close did not pause")
 				}

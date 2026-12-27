@@ -185,7 +185,7 @@ func TestConfiguredPeersAreNotOnline(t *testing.T) {
 	a.snapshot.Networks["test"].Peers = nil
 	a.snapshot.Networks["test"].PeersTotal = 0
 	tt := ui.NewTester(a.view, 900, 600)
-	if (networkView{App: a, data: a.state("test")}).peerCount() != "0" || !tt.HasText("等待对端") || !tt.HasText(a.profiles[0].Peers[0]) {
+	if (networkView{App: a, data: a.state("test")}).peerCount() != "0" || !tt.HasText("等待对端") || tt.HasText(a.profiles[0].Peers[0]) || tt.HasText("配置中的地址") {
 		t.Fatal(tt.Texts())
 	}
 	if err := tt.Click("在线对端"); err != nil {
