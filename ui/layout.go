@@ -67,7 +67,7 @@ func (a *App) navigation(c *ui.Context, rail bool) {
 		if b.Clicked() {
 			a.revealSecret = false
 			a.page = nav.id
-			a.confirmDelete = false
+			a.deleting = deleteTarget{}
 		}
 	}
 }

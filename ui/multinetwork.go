@@ -50,14 +50,15 @@ type networkView struct {
 
 func (v networkView) displayProfile() (Profile, bool) { return v.profile, v.profile.ID != "" }
 
-// The overview and peer list share the same filter. Choosing a saved profile
-// in the editor never redirects a disconnect action to another instance.
+// The overview and peer list share a filter over visible networks only.
 func (a *App) networkView(c *ui.Context) networkView {
 	ps := a.visibleNetworks()
 	if len(ps) == 0 {
 		a.scope = ""
-		p, _ := a.current()
-		return networkView{App: a, profile: p, data: a.state(p.ID)}
+		if a.connected && len(a.profiles) == 1 {
+			return networkView{App: a, profile: a.profiles[0], data: a.state(a.profiles[0].ID)}
+		}
+		return networkView{App: a, data: NetworkState{ObservedState: "Stopped"}}
 	}
 	if len(ps) == 1 {
 		a.scope = ""

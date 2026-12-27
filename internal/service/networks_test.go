@@ -131,8 +131,27 @@ func TestConcurrentCores(t *testing.T) {
 	}
 	x = recovered
 	t.Log("one core recovered independently")
+	save := func(host, secret string, pending bool) {
+		t.Helper()
+		a.Hostname = host
+		res := s.Handle(context.Background(), request(configstore.NewID(), "SaveProfile", map[string]any{
+			"profile": a, "expected_revision": a.Revision, "secret": secret,
+		}))
+		if res.Error != nil {
+			t.Fatal(res.Error)
+		}
+		a.Revision++
+		office, home := wait(a, "Running"), wait(b, "Running")
+		if office.ConfigPending != pending || home.ConfigPending || office.Node.InstanceID != x.Node.InstanceID || home.Node != y.Node {
+			t.Fatal("save changed the wrong core or reported incorrect pending state")
+		}
+	}
+	save(a.Name, "", false)
+	save("renamed", "", true)
+	save(a.Name, "", false)
+	save(a.Name, configstore.NewID(), true)
 	call("RestartNetwork", a)
-	if wait(a, "Running").Node.InstanceID == x.Node.InstanceID || wait(b, "Running").Node != y.Node {
+	if next := wait(a, "Running"); next.ConfigPending || next.Node.InstanceID == x.Node.InstanceID || wait(b, "Running").Node != y.Node {
 		t.Fatal("restart affected wrong network")
 	}
 	call("StopNetwork", a)

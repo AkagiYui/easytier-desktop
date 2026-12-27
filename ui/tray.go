@@ -84,7 +84,7 @@ func (a *App) trayMenu() *mygo.Menu {
 		{Label: "显示主窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
 		{Label: "在线节点", Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.page = "nodes"
-			a.confirmDelete = false
+			a.deleting = deleteTarget{}
 			a.win.Invalidate()
 			a.showWindow()
 		}},

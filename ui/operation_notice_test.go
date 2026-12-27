@@ -16,12 +16,12 @@ func TestIndependentOperationNotices(t *testing.T) {
 		"home": {ID: "b", Method: "RestartNetwork", Status: "Running"},
 	}
 	tt := ui.NewTester(a.view, 1180, 820)
-	if !tt.HasText("开发组内网 · 启动网络失败") || !tt.HasText("家庭网络 · 应用并重启正在执行") {
+	if !tt.HasText("开发组内网 · 启动网络失败") || !tt.HasText("家庭网络 · 重新连接正在执行") {
 		t.Fatal("operation status mixed")
 	}
 	a.snapshot.Operations["home"] = Operation{ID: "b", Status: "Succeeded"}
 	tt.Frame()
-	if !tt.HasText("配置已保存") || !tt.HasText("开发组内网 · 启动网络失败") || tt.HasText("家庭网络 · 应用并重启正在执行") {
+	if !tt.HasText("配置已保存") || !tt.HasText("开发组内网 · 启动网络失败") || tt.HasText("家庭网络 · 重新连接正在执行") {
 		t.Fatal("unrelated feedback cleared")
 	}
 }

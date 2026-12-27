@@ -45,7 +45,7 @@ func operationPresentation(op Operation) (string, string) {
 	case "StopNetwork":
 		action = "停止网络"
 	case "RestartNetwork":
-		action = "应用并重启"
+		action = "重新连接"
 	}
 	switch strings.ToLower(op.Status) {
 	case "pending", "running":

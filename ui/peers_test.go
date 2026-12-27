@@ -14,7 +14,7 @@ import (
 
 func peerExample() *App {
 	p := Profile{ID: "test", Name: "开发组内网", NetworkName: "office-mesh", Peers: []string{"udp://192.0.2.14:11010", "tcp://192.0.2.14:11010"}, Listeners: []string{"udp://0.0.0.0:11010", "tcp://0.0.0.0:11010"}}
-	a := &App{page: "overview", connected: true, portable: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, selected: p.ID, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
+	a := &App{page: "overview", connected: true, portable: true, theme: appearanceTheme("light", false), profiles: []Profile{p}, lastContact: time.Date(2026, 12, 1, 10, 26, 44, 0, time.Local)}
 	s := &NetworkState{}
 	a.snapshot.Networks = map[string]*NetworkState{p.ID: s}
 	s.ObservedState = "Running"
@@ -159,7 +159,6 @@ func TestRenderPeerPreview(t *testing.T) {
 		if layout.page == "start" {
 			a.snapshot = Snapshot{}
 			a.profiles = nil
-			a.selected = ""
 			a.page = "overview"
 		}
 		if layout.page == "empty" {
@@ -205,10 +204,9 @@ func TestConfiguredPeersAreNotOnline(t *testing.T) {
 
 func TestPeerMetadataPrivacyAndRouting(t *testing.T) {
 	a := peerExample()
-	a.profiles = append(a.profiles, Profile{ID: "inactive", Name: "next"})
-	a.selected = "inactive"
+	a.profiles = append([]Profile{{ID: "inactive", Name: "next"}}, a.profiles...)
 	tt := ui.NewTester(a.view, 900, 600)
-	if tt.HasText("next") || !tt.HasText(a.profiles[0].Name) {
+	if tt.HasText("next") || !tt.HasText(a.profiles[1].Name) {
 		t.Fatal("wrong active profile")
 	}
 	for _, filter := range []string{"p2p", "直连", "tcp", "10.126.0.3", "217564724"} {
@@ -218,7 +216,7 @@ func TestPeerMetadataPrivacyAndRouting(t *testing.T) {
 	}
 	a.connected = false
 	tt.Frame()
-	if tt.HasText(a.snapshot.Networks["test"].Node.IPv4) || tt.HasText(a.snapshot.Networks["test"].Peers[0].Hostname) || tt.HasText(a.profiles[0].Peers[0]) {
+	if tt.HasText(a.snapshot.Networks["test"].Node.IPv4) || tt.HasText(a.snapshot.Networks["test"].Peers[0].Hostname) || tt.HasText(a.profiles[1].Peers[0]) {
 		t.Fatal("stale network details")
 	}
 }

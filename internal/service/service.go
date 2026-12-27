@@ -326,6 +326,18 @@ func (s *Service) Handle(ctx context.Context, r protocol.Request) protocol.Respo
 	}
 	return res
 }
+
+func (s *Service) savedProfile(p domain.Profile) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending := false
+	if n := s.networks[p.ID]; n != nil && n.state.ObservedState == "Running" {
+		n.checkConfigLocked()
+		pending = n.state.ConfigPending
+	}
+	return map[string]any{"profile": p, "config_pending": pending}
+}
+
 func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Response {
 	ok := func(v any) protocol.Response { return protocol.Response{ID: r.ID, Result: v} }
 	bad := func() protocol.Response { return failure(r.ID, "INVALID_REQUEST", "请求参数无效") }
@@ -387,8 +399,8 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if e != nil {
 			return errResponse(r.ID, e)
 		}
-		s.log("info", "网络配置已保存；运行中的实例需重新启动后应用")
-		return ok(map[string]any{"profile": v})
+		s.log("info", "网络配置已保存")
+		return ok(s.savedProfile(v))
 	case "DeleteProfile":
 		var p target
 		if decode(r.Params, &p) != nil {
@@ -458,7 +470,7 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 		if e != nil {
 			return errResponse(r.ID, e)
 		}
-		return ok(map[string]any{"profile": v})
+		return ok(s.savedProfile(v))
 	case "StartNetwork", "RestartNetwork":
 		var p target
 		if decode(r.Params, &p) != nil {

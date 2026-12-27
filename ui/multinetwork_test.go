@@ -188,3 +188,65 @@ func TestAggregateDoesNotRewritePastSamples(t *testing.T) {
 		t.Fatal("suggested an occupied listener")
 	}
 }
+
+func TestNetworkCards(t *testing.T) {
+	for _, width := range []int{minWindowWidth, 900, 1240} {
+		a := multiExample()
+		a.page = "networks"
+		a.profiles[0].Revision = 5
+		a.snapshot.Networks["home"].ConfigPending = true
+		tt := ui.NewTester(a.view, width, 1000)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
+		tt.Frame()
+		for _, label := range []string{"当前选择", "选择", "修订 5"} {
+			if tt.HasText(label) {
+				t.Errorf("obsolete card control %q", label)
+			}
+		}
+		for _, pair := range [][2]string{{a.profiles[0].Name, "网络运行中"}, {"家庭网络", "配置待生效"}, {"测试环境", "已保存"}} {
+			name, ok := tt.Find(pair[0])
+			chip, found := tt.Find(pair[1])
+			diff := name.Y + name.H/2 - chip.Y - chip.H/2
+			if !ok || !found || diff < -2 || diff > 2 || chip.X+chip.W > float32(width) {
+				t.Errorf("%d: misaligned %v: %+v %+v", width, pair, name, chip)
+			}
+		}
+		reconnect, ok := tt.Find("重新连接")
+		apply, found := tt.Find("应用并重启")
+		if !ok || !found || reconnect.Y >= apply.Y {
+			t.Fatal("incorrect per-network actions")
+		}
+		a.snapshot.Networks["home"].ObservedState = "Stopped"
+		a.snapshot.Networks["test"].ObservedState = "Starting"
+		tt.Frame()
+		if tt.HasText("应用并重启") || tt.HasText("配置待生效") || tt.HasText("重新连接") {
+			t.Fatal("restart action on non-running network")
+		}
+	}
+}
+
+func TestNetworkCardDeleteTarget(t *testing.T) {
+	a := multiExample()
+	a.snapshot.Networks = nil
+	a.scope = "home"
+	tt := ui.NewTester(a.view, 1180, 900)
+	if !tt.HasText("已保存 3 个网络") || tt.HasText("连接网络") || a.scope != "" {
+		t.Fatal("idle overview picked an arbitrary network")
+	}
+	if err := tt.Click("前往连接"); err != nil || a.page != "networks" {
+		t.Fatal("idle overview did not open the network list", err)
+	}
+	tt.Frame()
+	if err := tt.Click("删除"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.deleting.id != a.profiles[0].ID || !tt.HasText("确认删除") {
+		t.Fatal("missing confirmation for requested profile")
+	}
+	a.profiles[0].Revision++
+	tt.Frame()
+	if tt.HasText("确认删除") {
+		t.Fatal("stale confirmation after external save")
+	}
+}

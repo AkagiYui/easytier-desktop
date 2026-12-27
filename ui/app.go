@@ -58,7 +58,6 @@ type App struct {
 	hello                                     Hello
 	snapshot                                  Snapshot
 	profiles                                  []Profile
-	selected                                  string
 	notice, problem                           string
 	connectionProblem                         string
 	lastContact                               time.Time
@@ -70,7 +69,7 @@ type App struct {
 	advanced                                  advancedDraft
 	secret, peerText, listenText, importText  string
 	importReviewed                            bool
-	confirmDelete                             bool
+	deleting                                  deleteTarget
 	logFilter, peerFilter                     string
 	theme                                     *ui.Theme
 }
@@ -187,9 +186,6 @@ func (a *App) refresh() {
 		a.stats.track(snap)
 		a.profiles = profiles.Profiles
 		a.lastContact = time.Now()
-		if _, exists := a.current(); !exists && len(a.profiles) > 0 {
-			a.selected = a.profiles[0].ID
-		}
 	})
 }
 
@@ -263,16 +259,6 @@ func (a *App) call(method string, params any, done func(json.RawMessage)) {
 	}()
 }
 
-// current returns a copy of the selected server-owned profile.
-func (a *App) current() (Profile, bool) {
-	for _, p := range a.profiles {
-		if p.ID == a.selected {
-			return p, true
-		}
-	}
-	return Profile{}, false
-}
-
 // edit creates a temporary form without requesting a stored network secret.
 func (a *App) edit(p Profile) {
 	a.editorPage = basicPage
@@ -296,7 +282,7 @@ func (a *App) edit(p Profile) {
 	a.importText = ""
 	a.importReviewed = false
 	a.editing = true
-	a.confirmDelete = false
+	a.deleting = deleteTarget{}
 	a.page = "networks"
 	a.problem = ""
 }
@@ -337,13 +323,13 @@ func (a *App) saveProfile(reconnect bool) {
 	}{p, a.secret, p.Revision, a.importText, a.features.groupKeys()}
 	a.call("SaveProfile", params, func(raw json.RawMessage) {
 		var r struct {
-			Profile Profile `json:"profile"`
+			Profile       Profile `json:"profile"`
+			ConfigPending bool    `json:"config_pending"`
 		}
 		if json.Unmarshal(raw, &r) != nil || r.Profile.ID == "" || r.Profile.Revision == 0 {
 			a.problem = "无法核实保存结果，请重新检查网络列表。"
 			return
 		}
-		a.selected = r.Profile.ID
 		active := a.editingActive() && a.draft.ID == r.Profile.ID
 		a.endEdit()
 		if reconnect && active {
@@ -351,10 +337,10 @@ func (a *App) saveProfile(reconnect bool) {
 			return
 		}
 		a.notice = "配置已保存。"
-		if active {
-			a.notice += " 当前连接保持不变，重新连接后应用修改。"
-		} else if a.portable {
-			a.notice = "已在本机加密保存。下次打开后，选择网络即可连接。"
+		if active && r.ConfigPending {
+			a.notice += " 点击「应用并重启」使修改生效。"
+		} else if !active && a.portable {
+			a.notice = "已在本机加密保存。下次打开后可直接连接。"
 		}
 	})
 }
@@ -662,7 +648,12 @@ func placeholder(s string) string {
 	return s
 }
 
-// networks displays profiles alongside the selected profile's safe controls.
+type deleteTarget struct {
+	id       string
+	revision uint64
+}
+
+// Each network card addresses its own profile, independently of the overview filter.
 func (a *App) networks(c *ui.Context) {
 	if a.editing {
 		a.editor(c)
@@ -692,32 +683,31 @@ func (a *App) networks(c *ui.Context) {
 	}
 	for _, p := range a.profiles {
 		p := p
-		state := a.state(p.ID).ObservedState
+		network := a.state(p.ID)
+		state := network.ObservedState
 		active := isActive(state)
+		pending := state == "Running" && network.ConfigPending
+		target := deleteTarget{p.ID, p.Revision}
 		card(c, func() {
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-					ui.Text(c, p.Name).FontSize(20).Bold().TextColor(c.Theme().Text).MaxLines(1).Ellipsis("…").Tooltip(p.Name)
-					info := p.NetworkName + "  ·  " + placeholder(p.Hostname)
-					ui.Text(c, info).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(info)
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, p.Name).Grow(1).MinWidth(0).FontSize(20).Bold().TextColor(c.Theme().Text).MaxLines(1).Ellipsis("…").Tooltip(p.Name)
+					if pending {
+						kit.Chip(c, kit.ChipOptions{Label: "配置待生效", Color: kit.ColorWarning, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
+					}
+					tag, color := stateLabel(state), kit.ColorDefault
+					switch state {
+					case "Stopped":
+						tag = "已保存"
+					case "Running":
+						color = kit.ColorSuccess
+					}
+					kit.Chip(c, kit.ChipOptions{Label: tag, Color: color, Variant: kit.ChipSoft}).AlignSelf(ui.Center)
 				})
-				tag := "已保存"
-				if state != "Stopped" {
-					tag = stateLabel(state)
-				}
-				chipColor := kit.ColorDefault
-				if state == "Running" {
-					chipColor = kit.ColorSuccess
-				}
-				kit.Chip(c, kit.ChipOptions{Label: tag, Color: chipColor, Variant: kit.ChipSoft})
-				if p.ID == a.selected {
-					ui.Text(c, "当前选择").FontSize(11).TextColor(c.Theme().TextMuted)
-				} else if action(c, "select-"+p.ID, "选择", kit.ButtonGhost, nil, false) {
-					a.confirmDelete = false
-					a.selected = p.ID
-				}
+				info := p.NetworkName + "  ·  " + placeholder(p.Hostname)
+				ui.Text(c, info).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(info)
 			})
-			if problem := a.state(p.ID).LastError; problem != "" {
+			if problem := network.LastError; problem != "" {
 				ui.Text(c, problem).FontSize(13).TextColor(c.Theme().Danger)
 			}
 			if p.SOCKS5Port != 0 || len(p.Forwards) > 0 {
@@ -739,38 +729,39 @@ func (a *App) networks(c *ui.Context) {
 						a.lifecycle("StopNetwork", p)
 					}
 				} else if action(c, "connect-"+p.ID, "连接", kit.ButtonPrimary, lucide.Power(), !a.connected || a.busy) {
-					a.confirmDelete = false
-					a.selected = p.ID
+					a.deleting = deleteTarget{}
 					a.lifecycle("StartNetwork", p)
 				}
-				if action(c, "restart-"+p.ID, "应用并重启", kit.ButtonOutline, lucide.RotateCw(), !a.connected || a.busy || state != "Running") {
-					a.lifecycle("RestartNetwork", p)
+				if state == "Running" {
+					label := "重新连接"
+					if pending {
+						label = "应用并重启"
+					}
+					if action(c, "restart-"+p.ID, label, kit.ButtonOutline, lucide.RotateCw(), !a.connected || a.busy) {
+						a.lifecycle("RestartNetwork", p)
+					}
 				}
 				if action(c, "edit-"+p.ID, "编辑配置", kit.ButtonOutline, lucide.Pencil(), !a.connected || a.busy) {
 					a.edit(p)
 				}
 				if a.portable && action(c, "export-"+p.ID, "导出 TOML", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
-					a.confirmDelete = false
+					a.deleting = deleteTarget{}
 					a.exportProfile = p
 					a.confirmExport = true
 				}
 				ui.Spacer(c)
-				if contentWidth(c) >= 730 {
-					ui.Textf(c, "修订 %d", p.Revision).FontSize(11).TextColor(c.Theme().TextMuted)
-				}
 				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || active) {
-					a.selected = p.ID
-					a.confirmDelete = true
+					a.deleting = target
 				}
 			})
-			if a.confirmDelete && a.selected == p.ID {
+			if !active && a.deleting == target {
 				ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
 					ui.Text(c, "确定删除此配置及其保存的密钥？").TextColor(c.Theme().Danger)
 					if action(c, "cancel-delete", "取消", kit.ButtonGhost, nil, false) {
-						a.confirmDelete = false
+						a.deleting = deleteTarget{}
 					}
-					if action(c, "confirm-delete", "确认删除", kit.ButtonDanger, nil, false) {
-						a.call("DeleteProfile", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, func(json.RawMessage) { a.confirmDelete = false; a.selected = ""; a.notice = "配置已删除。" })
+					if action(c, "confirm-delete", "确认删除", kit.ButtonDanger, nil, !a.connected || a.busy) {
+						a.call("DeleteProfile", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision}, func(json.RawMessage) { a.deleting = deleteTarget{}; a.notice = "配置已删除。" })
 					}
 				})
 			}

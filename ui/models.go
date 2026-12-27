@@ -30,6 +30,7 @@ type Snapshot struct {
 }
 
 type NetworkState struct {
+	ConfigPending  bool   `json:"config_pending,omitempty"`
 	PeersTotal     int    `json:"peers_total"`
 	PeersTruncated bool   `json:"peers_truncated"`
 	DesiredState   string `json:"desired_state"`

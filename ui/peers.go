@@ -64,7 +64,12 @@ func (app *App) overview(c *ui.Context) {
 	active := isActive(state)
 	title := p.Name
 	if !ok {
-		title = "尚未选择网络"
+		title = "还没有网络配置"
+		if !a.connected {
+			title = "等待网络进程"
+		} else if len(a.profiles) > 1 {
+			title = fmt.Sprintf("已保存 %d 个网络", len(a.profiles))
+		}
 	}
 	status := stateLabel(state)
 	if !a.connected {
@@ -86,8 +91,12 @@ func (app *App) overview(c *ui.Context) {
 				kit.Chip(c, kit.ChipOptions{Label: status, Color: statusColor, Variant: kit.ChipSoft, Icon: lucide.Activity()}).AlignSelf(ui.Center)
 			})
 			info := "新建网络或导入 TOML 配置后即可连接。"
-			if a.editing {
+			if !a.connected {
+				info = "同步后即可查看网络状态。"
+			} else if a.editing {
 				info = "打开「我的网络」继续编辑配置。"
+			} else if !ok && len(a.profiles) > 1 {
+				info = "可同时连接多个网络。"
 			}
 			if ok {
 				info = "网络名称  " + p.NetworkName + "    ·    对端地址  " + fmt.Sprint(len(p.Peers))
@@ -98,6 +107,15 @@ func (app *App) overview(c *ui.Context) {
 			ui.Text(c, info).TextColor(t.TextMuted).FontSize(13).MaxLines(1).Ellipsis("…").Tooltip(info)
 		}
 		controls := func() {
+			if !a.connected {
+				return
+			}
+			if !ok && len(a.profiles) > 1 {
+				if action(c, "manage-main", "前往连接", kit.ButtonPrimary, lucide.Network(), false) {
+					a.page = "networks"
+				}
+				return
+			}
 			if !ok && !active && !a.editing {
 				if action(c, "import-main", "导入 TOML", kit.ButtonOutline, lucide.FileInput(), !a.connected || a.busy) {
 					a.importFile()

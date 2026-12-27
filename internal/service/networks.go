@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net"
@@ -25,6 +26,7 @@ type networkRuntime struct {
 	lifeMu        sync.Mutex
 	state         domain.NetworkState
 	profile       domain.Profile
+	appliedConfig [sha256.Size]byte
 	retiring      *domain.Profile
 	process       *coreadapter.Process
 	rpc, instance string
@@ -227,6 +229,29 @@ func UUID(id string) string {
 	return id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
 }
 
+// Compare the exact core input, including inherited keys, without keeping
+// another plaintext copy or exposing any fingerprint to the UI. Caller holds mu.
+func (n *networkRuntime) checkConfigLocked() {
+	p, secret, err := n.store.Get(n.id)
+	n.state.ConfigPending = true
+	if err != nil {
+		return
+	}
+	if p.Revision != n.profile.Revision {
+		keys, err := n.store.Keys(p)
+		if err != nil {
+			return
+		}
+		data, err := keys.Render(p, secret, n.instance, n.rpc, n.opts.NoTUN)
+		if err != nil || sha256.Sum256(data) != n.appliedConfig {
+			return
+		}
+		// An equivalent save is also valid for revision-checked portal export.
+		n.profile = p
+	}
+	n.state.ConfigPending = false
+}
+
 func (n *networkRuntime) start(run context.Context) error {
 	if run.Err() != nil {
 		return run.Err()
@@ -345,6 +370,8 @@ func (n *networkRuntime) start(run context.Context) error {
 				n.fail(reason)
 				return errors.New("address conflict")
 			}
+			n.appliedConfig = sha256.Sum256(b)
+			n.checkConfigLocked() // A save can race with core startup.
 			n.state.ObservedState = "Running"
 			n.state.LastError = ""
 			n.state.Node = node
@@ -407,6 +434,8 @@ func (n *networkRuntime) stop(clear bool) error {
 	n.mu.Lock()
 	if clear {
 		n.state.ObservedState = "Stopped"
+		n.state.ConfigPending = false
+		n.appliedConfig = [sha256.Size]byte{}
 		n.profile = domain.Profile{}
 	}
 	n.rpc, n.instance, n.assigned = "", "", ""
