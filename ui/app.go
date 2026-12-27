@@ -28,6 +28,8 @@ type App struct {
 	derp                                      derpDraft
 	launchFailure                             string
 	confirmExit, exitApproved, confirmDiscard bool
+	confirmExport                             bool
+	exportProfile                             Profile
 	original                                  Profile
 	savedIP                                   string
 	revealSecret, submitted                   bool
@@ -86,7 +88,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	title := "EasyTier Desktop"
 	stateKey := "main"
 	if portable {
-		title += " · 便携版 R13"
+		title += " · 便携版 R14"
 		stateKey = ""
 	} else {
 		dir, dirErr = preferenceDirectory()
@@ -106,7 +108,7 @@ func openWindow(client Caller, test, portable bool) *App {
 	if prefErr != nil && dirErr == nil {
 		a.problem = "本地外观设置损坏，已恢复默认外观；网络配置不受影响。"
 	}
-	a.win = mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1180, Height: 820, MinWidth: 900, MinHeight: 600, StateKey: stateKey, Content: ui.View(a.view)})
+	a.win = mygo.NewWindow(mygo.WindowOptions{Title: title, Width: 1180, Height: 820, MinWidth: minWindowWidth, MinHeight: minWindowHeight, StateKey: stateKey, Content: ui.View(a.view)})
 	if portable {
 		a.installExitConfirmation()
 		a.installTray()
@@ -194,6 +196,8 @@ func friendlyError(err error) string {
 		return "当前账户未获管理授权。请由管理员修复安装或重新授权。"
 	case strings.Contains(s, "VERSION_MISMATCH") || strings.Contains(s, "版本不兼容"):
 		return "客户端与系统服务版本不兼容，请使用完整安装包更新。"
+	case strings.Contains(s, "EXPORT_TOO_LARGE"):
+		return "导出的 TOML 超过 64 KiB，请精简配置后重试。"
 	case strings.Contains(s, "PORTAL_RESTART"):
 		return "请保存并重新连接当前网络，再导出客户端配置。"
 	case strings.Contains(s, "PORTAL_PENDING"):
@@ -389,7 +393,7 @@ func (a *App) previewImport() {
 		if len(r.Profile.ProxyNetworks) > 0 {
 			a.editorPage = routingPage
 			a.advanced.share = false
-			a.notice = "导入文件包含子网共享。核对右侧网段后，如需共享，请手动开启。"
+			a.notice = "导入文件包含子网共享。核对网段后，如需共享，请手动开启。"
 		}
 		if r.Profile.SOCKS5Port != 0 || len(r.Profile.Forwards) > 0 {
 			a.reviewGateway = true
@@ -476,7 +480,7 @@ func (a *App) view(c *ui.Context) {
 	theme.ApplyMode(c, a.theme.Dark)
 	ui.Row(c).Fill().Background(c.Theme().Background).Children(func() {
 		a.sidebar(c)
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			a.topbar(c)
 			body := a.page
 			editing := a.page == "networks" && a.editing
@@ -487,7 +491,7 @@ func (a *App) view(c *ui.Context) {
 					body += strconv.Itoa(a.featureTab)
 				}
 			}
-			ui.Scroll(c.Key("body-" + body)).Grow(1).Padding(pad).Gap(gap).Children(func() {
+			ui.Scroll(c.Key("body-" + body)).Grow(1).MinHeight(0).Padding(gutter(c)).Gap(gap).Children(func() {
 				if a.portable && !a.connected && a.connectionStatus == "exited" {
 					a.banner(c, "便携版网络进程已退出", a.connectionProblem, kit.ColorWarning)
 				} else if a.portable && !a.connected {
@@ -547,7 +551,23 @@ func action(c *ui.Context, key, label string, variant kit.ButtonVariant, icon *u
 
 func (a *App) sidebar(c *ui.Context) {
 	t := theme.Colors(c)
-	ui.Column(c).Width(sidebarWidth).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(22, 13, 16).Gap(5).Children(func() {
+	width := navigationWidth(c)
+	if width == railWidth {
+		ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(12, 9).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
+				ui.Icon(c, lucide.Waypoints()).Size(23, 23).TextColor(t.PrimaryForeground)
+			})
+			a.navigation(c, true)
+			ui.Spacer(c)
+			color, label := c.Theme().Warning, "等待网络进程"
+			if a.connected {
+				color, label = c.Theme().Success, "网络进程就绪"
+			}
+			ui.Icon(c, lucide.Activity()).Size(18, 18).TextColor(color).Tooltip(label)
+		})
+		return
+	}
+	ui.Column(c).Width(width).FillHeight().Background(t.MutedBackground).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(22, 13, 16).Gap(5).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(0, 6, 23).Children(func() {
 			ui.Box(c).Size(36, 36).Radius(11).Background(t.Primary).Center().Children(func() {
 				ui.Icon(c, lucide.Waypoints()).Size(23, 23).TextColor(t.PrimaryForeground)
@@ -557,27 +577,7 @@ func (a *App) sidebar(c *ui.Context) {
 				ui.Text(c, "Desktop").FontSize(12).TextColor(t.MutedForeground)
 			})
 		})
-		for _, nav := range []struct {
-			id, label string
-			icon      *ui.SVG
-		}{
-			{"overview", "连接概览", lucide.LayoutDashboard()}, {"networks", "我的网络", lucide.Network()},
-			{"nodes", "在线节点", lucide.Users()}, {"logs", "运行日志", lucide.ScrollText()}, {"settings", "设置与关于", lucide.Settings()},
-		} {
-			variant := kit.ButtonGhost
-			if nav.id == a.page {
-				variant = kit.ButtonOutline
-			}
-			b := kit.Button(c.Key("nav-"+nav.id), kit.ButtonOptions{Label: nav.label, Icon: nav.icon, FullWidth: true, Align: kit.ButtonAlignStart, Variant: variant}).Height(40)
-			if nav.id == a.page {
-				b.TextColor(t.Primary)
-			}
-			if b.Clicked() {
-				a.revealSecret = false
-				a.page = nav.id
-				a.confirmDelete = false
-			}
-		}
+		a.navigation(c, false)
 		ui.Spacer(c)
 		ui.Column(c).FillWidth().Padding(6).Gap(9).Children(func() {
 			label, color := "等待网络进程", kit.ColorWarning
@@ -594,7 +594,7 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 			ui.Text(c, hint).FontSize(11).TextColor(t.MutedForeground)
 			if a.portable {
-				ui.Text(c, "便携版 R13").FontSize(11).TextColor(t.MutedForeground)
+				ui.Text(c, "便携版 R14").FontSize(11).TextColor(t.MutedForeground)
 			}
 		})
 	})
@@ -603,14 +603,20 @@ func (a *App) sidebar(c *ui.Context) {
 // topbar keeps timestamps and refresh controls separate from network state.
 func (a *App) topbar(c *ui.Context) {
 	titles := map[string]string{"overview": "连接概览", "networks": "我的网络", "nodes": "在线节点", "logs": "运行日志", "settings": "设置与关于"}
-	ui.Row(c).FillWidth().Height(62).AlignItems(ui.Center).Padding(12, pad).Background(c.Theme().Surface).Gap(12).Children(func() {
+	height := float32(62)
+	if _, h := c.Size(); h < 650 || stacked(c) {
+		height = 50
+	}
+	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Padding(8, gutter(c)).Background(c.Theme().Surface).Gap(12).Children(func() {
 		ui.Text(c, titles[a.page]).FontSize(20).Bold().TextColor(c.Theme().Text)
 		ui.Spacer(c)
 		text := "等待首次同步"
 		if !a.lastContact.IsZero() {
 			text = "上次同步 " + a.lastContact.Format("15:04:05")
 		}
-		ui.Text(c, text).FontSize(12).TextColor(c.Theme().TextMuted)
+		if !stacked(c) {
+			ui.Text(c, text).FontSize(12).TextColor(c.Theme().TextMuted)
+		}
 		if a.tray != nil && action(c, "hide-tray", trayAction(), kit.ButtonOutline, lucide.ArrowDownToLine(), false) {
 			a.win.Update(a.hideToTray)
 		}
@@ -637,7 +643,7 @@ func section(c *ui.Context, title, subtitle string) {
 func (a *App) detail(c *ui.Context, k, v string) {
 	ui.Row(c).FillWidth().Gap(20).Children(func() {
 		ui.Text(c, k).Width(140).FontSize(13).TextColor(c.Theme().TextMuted)
-		ui.Text(c, v).FontSize(13).TextColor(c.Theme().Text)
+		ui.Text(c, v).Grow(1).MinWidth(0).FontSize(13).TextColor(c.Theme().Text)
 	})
 }
 func placeholder(s string) string {
@@ -655,7 +661,11 @@ func (a *App) networks(c *ui.Context) {
 	}
 	ui.Row(c).FillWidth().Gap(12).Children(func() {
 		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			section(c, "保存配置，按需连接", "可以保存多个网络，同一时刻只运行一个。")
+			if stacked(c) {
+				ui.Text(c, "网络配置").FontSize(16).Bold()
+			} else {
+				section(c, "保存配置，按需连接", "可以保存多个网络，同一时刻只运行一个。")
+			}
 		})
 		if action(c, "import-file", "导入 TOML", kit.ButtonOutline, lucide.FileInput(), !a.connected || a.busy) {
 			a.importFile()
@@ -675,9 +685,10 @@ func (a *App) networks(c *ui.Context) {
 		p := p
 		card(c, func() {
 			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Column(c).Grow(1).Gap(6).Children(func() {
-					ui.Text(c, p.Name).FontSize(20).Bold().TextColor(c.Theme().Text)
-					ui.Text(c, p.NetworkName+"  ·  "+placeholder(p.Hostname)).TextColor(c.Theme().TextMuted)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+					ui.Text(c, p.Name).FontSize(20).Bold().TextColor(c.Theme().Text).MaxLines(1).Ellipsis("…").Tooltip(p.Name)
+					info := p.NetworkName + "  ·  " + placeholder(p.Hostname)
+					ui.Text(c, info).TextColor(c.Theme().TextMuted).MaxLines(1).Ellipsis("…").Tooltip(info)
 				})
 				tag := "已保存"
 				if p.ID == a.snapshot.ActiveProfileID {
@@ -708,7 +719,7 @@ func (a *App) networks(c *ui.Context) {
 			if len(p.ProxyNetworks) > 0 {
 				ui.Text(c, "连接时共享子网  "+strings.Join(p.ProxyNetworks, "、")).FontSize(13).TextColor(c.Theme().TextMuted)
 			}
-			ui.Row(c).FillWidth().Gap(10).Children(func() {
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
 				state := a.snapshot.ObservedState
 				active := state != "" && state != "Stopped" && state != "Failed"
 				if active && a.snapshot.ActiveProfileID == p.ID {
@@ -726,15 +737,22 @@ func (a *App) networks(c *ui.Context) {
 				if action(c, "edit-"+p.ID, "编辑配置", kit.ButtonOutline, lucide.Pencil(), !a.connected || a.busy) {
 					a.edit(p)
 				}
+				if a.portable && action(c, "export-"+p.ID, "导出 TOML", kit.ButtonOutline, lucide.Download(), !a.connected || a.busy) {
+					a.confirmDelete = false
+					a.exportProfile = p
+					a.confirmExport = true
+				}
 				ui.Spacer(c)
-				ui.Textf(c, "修订 %d", p.Revision).FontSize(11).TextColor(c.Theme().TextMuted)
+				if contentWidth(c) >= 730 {
+					ui.Textf(c, "修订 %d", p.Revision).FontSize(11).TextColor(c.Theme().TextMuted)
+				}
 				if action(c, "delete-"+p.ID, "删除", kit.ButtonDestructiveOutline, lucide.Trash2(), !a.connected || a.busy || a.snapshot.ActiveProfileID == p.ID) {
 					a.selected = p.ID
 					a.confirmDelete = true
 				}
 			})
 			if a.confirmDelete && a.selected == p.ID {
-				ui.Row(c).Gap(12).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
 					ui.Text(c, "确定删除此配置及其保存的密钥？").TextColor(c.Theme().Danger)
 					if action(c, "cancel-delete", "取消", kit.ButtonGhost, nil, false) {
 						a.confirmDelete = false
@@ -775,7 +793,7 @@ func (a *App) logs(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(12).Padding(9, 0).Children(func() {
 				ui.Text(c, logTime(v.Time)).Width(70).FontSize(11).TextColor(c.Theme().TextMuted)
 				ui.Text(c, strings.ToUpper(v.Level)).Width(55).FontSize(10).TextColor(c.Theme().Accent)
-				ui.Text(c, v.Message).Grow(1).FontSize(12).TextColor(c.Theme().Text)
+				ui.Text(c, v.Message).Grow(1).MinWidth(0).FontSize(12).TextColor(c.Theme().Text)
 			})
 		}
 	})

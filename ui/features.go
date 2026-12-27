@@ -183,7 +183,7 @@ func (d featureDraft) apply(p *Profile, original Profile) (e featureErrors) {
 
 func (a *App) featureEditor(c *ui.Context, e draftErrors, panel func(func()), pair func(func(), func())) {
 	d := &a.features
-	ui.Row(c).FillWidth().Gap(6).Children(func() {
+	ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
 		for i, name := range featureTabs {
 			variant := kit.ButtonGhost
 			if i == a.featureTab {
@@ -210,6 +210,11 @@ func (a *App) featureEditor(c *ui.Context, e draftErrors, panel func(func()), pa
 	remove := func(key, label string) bool { return action(c, key, label, kit.ButtonGhost, lucide.Trash2(), a.busy) }
 	heading := func(label string) { ui.Text(c, label).FontSize(16).Bold() }
 	bar := func(title string, buttons func()) {
+		if stacked(c) {
+			heading(title)
+			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(buttons)
+			return
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() { heading(title); ui.Spacer(c); buttons() })
 	}
 	switch a.featureTab {
@@ -319,7 +324,7 @@ func (a *App) featureEditor(c *ui.Context, e draftErrors, panel func(func()), pa
 		choices := func(key, label string, labels []string, n *int, base int) func() {
 			return func() {
 				ui.Text(c, label).FontSize(13).Bold()
-				ui.Row(c).Gap(4).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(4).Children(func() {
 					for i, t := range labels {
 						variant := kit.ButtonOutline
 						if *n == i+base {

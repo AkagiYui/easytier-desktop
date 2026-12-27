@@ -280,7 +280,13 @@ func (s *Service) Handle(ctx context.Context, r protocol.Request) protocol.Respo
 	if r.Major != protocol.Major {
 		return failure(r.ID, "VERSION_MISMATCH", "请更新完整客户端与服务")
 	}
-	if len(r.ID) == 0 || len(r.ID) > 128 || len(r.Params) > 64<<10 {
+	limit := 64 << 10
+	// Import sends escaped TOML and, on save, the reviewed profile as well.
+	// Import itself still enforces the 64 KiB document limit.
+	if r.Method == "ImportPreview" || r.Method == "SaveProfile" {
+		limit = protocol.MaxMessage - 1024
+	}
+	if len(r.ID) == 0 || len(r.ID) > 128 || len(r.Params) > limit {
 		return failure(r.ID, "INVALID_REQUEST", "请求无效")
 	}
 	s.mu.Lock()
@@ -340,7 +346,13 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 	bad := func() protocol.Response { return failure(r.ID, "INVALID_REQUEST", "请求参数无效") }
 	switch r.Method {
 	case "Hello":
-		return ok(map[string]any{"product_version": ProductVersion, "core_version": coreadapter.Version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor, "capabilities": []string{"profiles", "single_instance", "operations", "diagnostics", "no_secret_readback", "event_subscription", "presence_sampling", "persistent_logs"}, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "production_ready": s.tunReady(), "test_no_tun": s.opts.NoTUN, "core_available": s.adapterErr == nil})
+		capabilities := []string{"profiles", "single_instance", "operations", "diagnostics", "event_subscription", "presence_sampling", "persistent_logs"}
+		if s.opts.Trusted && s.opts.Profiles != nil {
+			capabilities = append(capabilities, "export_toml")
+		} else {
+			capabilities = append(capabilities, "no_secret_readback")
+		}
+		return ok(map[string]any{"product_version": ProductVersion, "core_version": coreadapter.Version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor, "capabilities": capabilities, "security_warning": s.securityWarning(), "rpc_authenticated": s.adapter != nil && s.adapter.SecureRPC(), "production_ready": s.tunReady(), "test_no_tun": s.opts.NoTUN, "core_available": s.adapterErr == nil})
 	case "SetPresence":
 		return s.setPresence(r)
 	case "Snapshot":
@@ -362,6 +374,9 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 			return failure(r.ID, "UNSUPPORTED", "网络服务设置需要 2.7.2 便携版")
 		}
 		var keys configstore.FeatureKeys
+		if len(r.Params) > 64<<10 && p.Import == "" {
+			return bad()
+		}
 		if p.Import != "" {
 			_, secret, e := configstore.Import(p.Import)
 			if e != nil {
@@ -404,6 +419,27 @@ func (s *Service) handle(ctx context.Context, r protocol.Request) protocol.Respo
 			return errResponse(r.ID, e)
 		}
 		return ok(map[string]any{"deleted": true})
+	case "ExportTOML":
+		// Shared system services must never expose the machine's saved secrets.
+		// Only the GUI paired to this user's ephemeral helper may request a backup.
+		if !s.opts.Trusted || s.opts.Profiles == nil {
+			return failure(r.ID, "UNSUPPORTED", "此服务不允许导出密钥")
+		}
+		var param struct {
+			target
+			IncludeSecrets bool `json:"include_secrets"`
+		}
+		if decode(r.Params, &param) != nil || !param.IncludeSecrets || !configstore.ValidID(param.ID) || param.Revision == 0 {
+			return bad()
+		}
+		data, err := s.store.ExportTOML(param.ID, param.Revision)
+		if err != nil {
+			return errResponse(r.ID, err)
+		}
+		if len(data) > 64<<10 {
+			return failure(r.ID, "EXPORT_TOO_LARGE", "配置超过 TOML 导入大小限制")
+		}
+		return ok(map[string][]byte{"toml": data})
 	case "ImportPreview":
 		var p struct {
 			TOML string `json:"toml"`

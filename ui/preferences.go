@@ -115,7 +115,7 @@ func (s windowPreferenceStore) LoadWindowStates() (map[string]mygo.WindowState, 
 		return nil, err
 	}
 	for key, st := range states {
-		if key != "main" || st.Width < 900 || st.Height < 600 || st.Width > 16384 || st.Height > 16384 || st.X < -1000000 || st.X > 1000000 || st.Y < -1000000 || st.Y > 1000000 {
+		if key != "main" || st.Width < minWindowWidth || st.Height < minWindowHeight || st.Width > 16384 || st.Height > 16384 || st.X < -1000000 || st.X > 1000000 || st.Y < -1000000 || st.Y > 1000000 {
 			delete(states, key)
 		}
 	}

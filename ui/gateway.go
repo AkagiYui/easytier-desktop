@@ -212,14 +212,21 @@ func (a *App) gatewayEditor(c *ui.Context, e serviceErrors, panel func(func())) 
 				ui.Column(c).Width(112).Children(func() {
 					form.Input(c.Key(key+"-bind"), &f.port, form.InputOptions{FullWidth: true, Placeholder: "本机端口", Disabled: a.busy})
 				})
-				ui.Text(c, "→").FontSize(16)
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					form.Input(c.Key(key+"-dst"), &f.destination, form.InputOptions{FullWidth: true, Placeholder: "目标 IPv4:端口", Disabled: a.busy})
-				})
+				if stacked(c) {
+					ui.Spacer(c)
+				} else {
+					ui.Text(c, "→").FontSize(16)
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						form.Input(c.Key(key+"-dst"), &f.destination, form.InputOptions{FullWidth: true, Placeholder: "目标 IPv4:端口", Disabled: a.busy})
+					})
+				}
 				if action(c, key+"-delete", "移除", kit.ButtonGhost, lucide.Trash2(), a.busy) {
 					remove = i
 				}
 			})
+			if stacked(c) {
+				form.Input(c.Key(key+"-dst"), &f.destination, form.InputOptions{FullWidth: true, Placeholder: "目标 IPv4:端口", Disabled: a.busy})
+			}
 			form.Input(c.Key(key+"-comment"), &f.comment, form.InputOptions{FullWidth: true, Placeholder: "备注（选填），例如办公室 NAS", Disabled: a.busy})
 			if e.forward != "" && e.row == i && (a.submitted || f.port != "" || f.destination != "") {
 				ui.Text(c, e.forward).FontSize(12).TextColor(c.Theme().Danger)

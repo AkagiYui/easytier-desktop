@@ -23,6 +23,7 @@ func (a *App) installExitConfirmation() {
 		}
 		e.PreventDefault()
 		a.confirmDiscard = false
+		a.confirmExport = false
 		a.confirmExit = true
 		a.revealSecret = false
 		if !a.win.IsVisible() || a.win.IsMinimized() {
@@ -42,6 +43,11 @@ func (a *App) acceptExit() {
 
 func (a *App) confirmations(c *ui.Context) {
 	if a.portable {
+		overlay.AlertDialog(c, &a.confirmExport, overlay.AlertDialogOptions{
+			Title: "导出含密钥的 TOML？", Description: "将导出「" + a.exportProfile.Name + "」已保存的配置。文件包含明文网络密钥，也可能包含 ACL 组密钥和 WireGuard 私钥。请妥善保管，勿公开分享。",
+			Icon: lucide.LockKeyhole(), Status: kit.ColorWarning, CancelLabel: "取消", ActionLabel: "选择保存位置",
+			ActionDisabled: a.busy || !a.connected, OnAction: func() { a.exportTOML(a.exportProfile) },
+		})
 		message := "退出会停止后台网络进程，已保存的配置会保留。"
 		if a.connected && a.snapshot.ObservedState == "Running" {
 			message = "退出会断开当前网络。要保持连接，请取消并选择「" + trayAction() + "」。"

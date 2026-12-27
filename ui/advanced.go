@@ -131,18 +131,20 @@ func (a *App) editorHeader(c *ui.Context) {
 	} else if a.importText != "" {
 		title = "导入网络配置"
 	}
-	ui.Row(c).FillWidth().Padding(12, pad, 0).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c).FillWidth().Wrap().Padding(8, gutter(c), 0).AlignItems(ui.Center).Gap(5).Children(func() {
 		width, _ := c.Size()
-		if width >= 1240 {
+		if width >= 1350 {
 			ui.Text(c, title).FontSize(18).Bold()
 		}
 		if a.dirty() && width >= 1040 {
 			kit.Chip(c, kit.ChipOptions{Label: "未保存", Variant: kit.ChipSoft, Color: kit.ColorWarning})
 		}
-		if a.editingActive() && width >= 1360 {
+		if a.editingActive() && width >= 1490 {
 			kit.Chip(c, kit.ChipOptions{Label: "当前连接", Variant: kit.ChipSoft, Color: kit.ColorSuccess})
 		}
-		ui.Spacer(c)
+		if contentWidth(c) >= 720 {
+			ui.Spacer(c)
+		}
 		for _, tab := range []struct {
 			key, label string
 			icon       *ui.SVG
@@ -197,7 +199,7 @@ func (a *App) strategy(c *ui.Context, e draftErrors, panel func(func()), pair fu
 				selected = i
 			}
 		}
-		ui.Row(c).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
 			for i, v := range options {
 				variant := kit.ButtonOutline
 				if i == selected {
@@ -280,7 +282,7 @@ func (a *App) strategy(c *ui.Context, e draftErrors, panel func(func()), pair fu
 		pair(choices("proxy", "TCP 流代理", []string{"关闭", "KCP", "QUIC"}, proxy, func(i int) { f.KCPProxy = i == 1; f.QUICProxy = i == 2 }),
 			choices("compress", "数据压缩", []string{"关闭", "Zstd", "LZO"}, compress, func(i int) { f.Compression = []string{"", "Zstd", "Lzo"}[i] }))
 		pair(toggle("no-kcp-in", "禁止 KCP 入站", "不接收对端的 KCP 代理请求", &f.DisableKCPInput), toggle("no-quic-in", "禁止 QUIC 入站", "不接收对端的 QUIC 代理请求", &f.DisableQUICInput))
-		ui.Row(c).FillWidth().Gap(22).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(16).Children(func() {
 			toggle("udp-fec", "UDP 纠错", "", &f.UDPFEC)()
 			toggle("kcp-fec", "KCP 纠错", "", &f.KCPFEC)()
 			toggle("quic-fec", "QUIC 纠错", "", &f.QUICFEC)()

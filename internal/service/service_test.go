@@ -124,3 +124,83 @@ func TestRestoredOperationRemainsDiscoverable(t *testing.T) {
 		t.Fatal(op)
 	}
 }
+
+func TestExportTOMLOnlyPairedHelper(t *testing.T) {
+	s := testService(t)
+	p, err := s.store.Save(domain.Profile{Name: "lab", NetworkName: "example", DHCP: true}, "export-sentinel", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{"profile_id": p.ID, "expected_revision": p.Revision, "include_secrets": true}
+	export := func() protocol.Response {
+		return s.Handle(context.Background(), request("export", "ExportTOML", params))
+	}
+	if export().Error == nil {
+		t.Fatal("shared service exposed secrets")
+	}
+	s.opts.Profiles = s.store
+	if export().Error == nil {
+		t.Fatal("untrusted helper exposed secrets")
+	}
+	s.opts.Trusted = true
+	params["include_secrets"] = false
+	if export().Error == nil {
+		t.Fatal("missing explicit consent")
+	}
+	params["include_secrets"] = true
+	params["path"] = "test.toml"
+	if export().Error == nil {
+		t.Fatal("accepted filesystem path")
+	}
+	delete(params, "path")
+	res := export()
+	if res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if !strings.Contains(string(res.Result.(map[string][]byte)["toml"]), "export-sentinel") {
+		t.Fatal("missing backup secret")
+	}
+	if _, exists := s.requests["export"]; exists {
+		t.Fatal("sensitive response cached")
+	}
+	if _, err = s.store.Save(p, "", p.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if stale := export(); stale.Error == nil || stale.Error.Code != "CONFLICT" {
+		t.Fatal("stale revision exported")
+	}
+}
+
+// The import preview and reviewed save carry JSON framing in addition to TOML.
+func TestImportExportNearDocumentLimit(t *testing.T) {
+	s := testService(t)
+	s.opts.Profiles = s.store
+	s.opts.Trusted = true
+	text := "dhcp = true\n[network_identity]\nnetwork_name = 'test-network'\nnetwork_secret = 'example'\n#" + strings.Repeat("x", 65444)
+	preview := request("preview", "ImportPreview", map[string]any{"toml": text})
+	if len(text) > 64<<10 || len(preview.Params) <= 64<<10 {
+		t.Fatal("invalid fixture size")
+	}
+	got := s.Handle(context.Background(), preview)
+	if got.Error != nil {
+		t.Fatal(got.Error)
+	}
+	p := got.Result.(map[string]any)["profile"].(domain.Profile)
+	saved := s.Handle(context.Background(), request("save", "SaveProfile", map[string]any{"profile": p, "import_toml": text}))
+	if saved.Error != nil {
+		t.Fatal(saved.Error)
+	}
+	p = s.store.List()[0]
+	resp := s.Handle(context.Background(), request("backup", "ExportTOML", map[string]any{"profile_id": p.ID, "expected_revision": p.Revision, "include_secrets": true}))
+	if resp.Error != nil {
+		t.Fatal(resp.Error)
+	}
+	data := resp.Result.(map[string][]byte)["toml"]
+	reimport := s.Handle(context.Background(), request("import", "ImportPreview", map[string]any{"toml": string(data)}))
+	if reimport.Error != nil {
+		t.Fatal(reimport.Error)
+	}
+	if r := s.Handle(context.Background(), request("oversize", "ImportPreview", map[string]any{"toml": text + strings.Repeat("x", 128)})); r.Error == nil {
+		t.Fatal("oversized document accepted")
+	}
+}

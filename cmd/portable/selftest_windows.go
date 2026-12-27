@@ -144,6 +144,19 @@ func selfTest() error {
 	if !got.Features.Portal.Enabled || len(got.Features.Chains) != 1 || !got.SecureMode || got.SOCKS5Port != p.SOCKS5Port || len(got.Forwards) != 1 || got.Forwards[0] != p.Forwards[0] || got.Policy.Receive == nil || *got.Policy.Receive != *p.Policy.Receive {
 		return errors.New("gateway readback failed")
 	}
+	var backup struct {
+		TOML []byte `json:"toml"`
+	}
+	if err = client.Call(ctx, "ExportTOML", map[string]any{"profile_id": got.ID, "expected_revision": got.Revision, "include_secrets": true}, &backup); err != nil {
+		return err
+	}
+	imported, secret, importErr := configstore.Import(string(backup.TOML))
+	keys, keyErr := configstore.ImportKeys(string(backup.TOML))
+	clear(backup.TOML)
+	if importErr != nil || keyErr != nil || keys.Portal == "" || secret != hex.EncodeToString(data[18:]) || imported.Flags != p.Flags || !imported.ManualRoutes || !imported.Features.Portal.Enabled {
+		return errors.New("TOML backup round trip failed")
+	}
+	fmt.Println("PASS authenticated TOML export and import")
 	if err = client.Call(ctx, "StartNetwork", map[string]any{"profile_id": saved.Profile.ID, "expected_revision": saved.Profile.Revision}, nil); err != nil {
 		return err
 	}

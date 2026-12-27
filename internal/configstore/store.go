@@ -557,10 +557,31 @@ func Render(p domain.Profile, secret, instanceID, rpc string, noTUN bool) ([]byt
 	return (FeatureKeys{}).Render(p, secret, instanceID, rpc, noTUN)
 }
 func (keys FeatureKeys) Render(p domain.Profile, secret, instanceID, rpc string, noTUN bool) ([]byte, error) {
+	return keys.encode(p, secret, instanceID, true)
+}
+
+// ExportTOML takes one revision-consistent snapshot. The result is sensitive:
+// never place it in the request ledger, diagnostics or a runtime directory.
+func (s *Store) ExportTOML(id string, revision uint64) ([]byte, error) {
+	p, secret, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if p.Revision != revision {
+		return nil, ErrConflict
+	}
+	keys, err := s.Keys(p)
+	if err != nil {
+		return nil, err
+	}
+	return keys.encode(p, secret, "", false)
+}
+
+func (keys FeatureKeys) encode(p domain.Profile, secret, instanceID string, runtime bool) ([]byte, error) {
 	if e := Validate(p, secret); e != nil {
 		return nil, e
 	}
-	v := map[string]any{"instance_id": instanceID, "instance_name": p.Name, "hostname": p.Hostname, "dhcp": p.DHCP, "listeners": p.Listeners, "network_identity": map[string]any{"network_name": p.NetworkName, "network_secret": secret}}
+	v := map[string]any{"instance_name": p.Name, "hostname": p.Hostname, "dhcp": p.DHCP, "listeners": p.Listeners, "network_identity": map[string]any{"network_name": p.NetworkName, "network_secret": secret}}
 	if p.IPv4 != "" {
 		v["ipv4"] = p.IPv4
 	}
@@ -572,6 +593,12 @@ func (keys FeatureKeys) Render(p domain.Profile, secret, instanceID, rpc string,
 	}
 	if err := keys.addTo(v, p.Features); err != nil {
 		return nil, err
+	}
+	if runtime {
+		v["instance_id"] = instanceID
+	} else if portal := p.Features.Portal; !portal.Enabled && portal.Listen != "" {
+		// Preserve disabled portal settings without enabling them at runtime.
+		v["vpn_portal_config"] = portalConfig{new(false), portal.Listen, keys.Portal, portal.Clients}
 	}
 	flags := fileFlags{MultiThread: new(!p.Flags.SingleThread), ExitNode: p.Features.ExitNode, AcceptDNS: p.Features.AcceptDNS, NetworkFlags: p.Flags, TrafficPolicy: p.Policy, DisableTCP: new(!p.Flags.EnableTCP)}
 	if p.SOCKS5Port != 0 {
@@ -609,7 +636,7 @@ func (keys FeatureKeys) Render(p domain.Profile, secret, instanceID, rpc string,
 	// Windows cannot route loopback traffic through a physical NIC. Keep
 	// explicitly local-only profiles, including the portable test, on the host.
 	endpoints := append(append([]string{}, p.Listeners...), p.Peers...)
-	local := len(endpoints) > 0
+	local := runtime && len(endpoints) > 0
 	for _, endpoint := range endpoints {
 		u, _ := url.Parse(endpoint) // validated above
 		if !net.ParseIP(u.Hostname()).IsLoopback() {

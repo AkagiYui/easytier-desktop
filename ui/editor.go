@@ -189,6 +189,11 @@ func (a *App) editor(c *ui.Context) {
 		form.Input(c.Key(key), v, form.InputOptions{Label: label, Placeholder: hint, Required: required, Disabled: a.busy, FullWidth: true, Error: msg})
 	}
 	pair := func(left, right func()) {
+		if stacked(c) {
+			ui.Column(c).FillWidth().Gap(8).Children(left)
+			ui.Column(c).FillWidth().Gap(8).Children(right)
+			return
+		}
 		ui.Row(c).FillWidth().Gap(20).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).MinWidth(0).Grow(1).Gap(8).Children(left)
 			ui.Column(c).MinWidth(0).Grow(1).Gap(8).Children(right)
@@ -272,7 +277,9 @@ func (a *App) editor(c *ui.Context) {
 			ui.Icon(c, lucide.Network()).Size(16, 16).TextColor(c.Theme().Accent)
 			ui.Text(c, "节点与监听").FontSize(15).Bold()
 			ui.Spacer(c)
-			ui.Text(c, "TCP / UDP / WG / WS / WSS / QUIC").FontSize(12).TextColor(c.Theme().TextMuted)
+			if !stacked(c) {
+				ui.Text(c, "TCP / UDP / WG / WS / WSS / QUIC").FontSize(12).TextColor(c.Theme().TextMuted)
+			}
 			if strings.TrimSpace(a.listenText) == "" && action(c, "fill-listeners", "填入默认监听", kit.ButtonOutline, nil, a.busy) {
 				a.listenText = "tcp://0.0.0.0:11010\nudp://0.0.0.0:11010"
 			}
@@ -296,7 +303,7 @@ func (a *App) editor(c *ui.Context) {
 func (a *App) editorActions(c *ui.Context) {
 	disabled := !a.connected || a.busy || (a.importText != "" && !a.importReviewed)
 	active := a.editingActive()
-	ui.Row(c).FillWidth().Padding(14, pad).Gap(10).AlignItems(ui.Center).Background(c.Theme().Surface).
+	ui.Row(c).FillWidth().Padding(10, gutter(c)).Gap(6).AlignItems(ui.Center).Background(c.Theme().Surface).
 		BorderWidth(1, 0, 0, 0).BorderColor(c.Theme().Border).Children(func() {
 		hint := "保存后手动连接"
 		if active {
@@ -307,7 +314,10 @@ func (a *App) editorActions(c *ui.Context) {
 			hint = msg
 			color = c.Theme().Danger
 		}
-		ui.Text(c, hint).FontSize(12).TextColor(color).Grow(1).MinWidth(0)
+		if stacked(c) && active && color == c.Theme().TextMuted {
+			hint = "重连会短暂断网"
+		}
+		ui.Text(c, hint).FontSize(12).TextColor(color).Grow(1).MinWidth(0).MaxLines(2).Ellipsis("…").Tooltip(hint)
 		if action(c, "cancel-edit", "取消", kit.ButtonGhost, nil, a.busy) {
 			a.cancelEdit()
 		}
