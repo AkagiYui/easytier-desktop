@@ -17,14 +17,15 @@ cache.mkdir(exist_ok=True)
 target = 'aarch64-apple-darwin'
 upstream = PATCHES
 meta = json.loads((upstream/'provenance.json').read_text())
-out = root/'artifacts/macos'
+out = Path(os.environ.get('MACOS_OUTPUT_DIR',root/'artifacts/macos')).resolve()
+identity = os.environ.get('MACOS_SIGN_IDENTITY','-')
 out.mkdir(parents=True,exist_ok=True)
 archive = out/ZIP
 if platform.system() != 'Darwin' or platform.machine() != 'arm64':
     raise SystemExit('Requires an Apple Silicon Mac')
 os.chdir(root)
 go = os.environ.get('GO','go')
-env = dict(os.environ, GOOS='darwin', GOARCH='arm64', CGO_ENABLED='0',
+env = dict(os.environ, GOOS='darwin', GOARCH='arm64', CGO_ENABLED='1',
            MACOSX_DEPLOYMENT_TARGET='13.0', CARGO_TARGET_DIR=str(cache/'rust'),
            CARGO_PROFILE_RELEASE_CODEGEN_UNITS='16', CARGO_PROFILE_RELEASE_OPT_LEVEL='2',
            CARGO_PROFILE_RELEASE_LTO='off')
@@ -37,8 +38,11 @@ def run(*args):
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
-def sign(p):
-    run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',p)
+def sign(p, identifier=None):
+    flags = ['--timestamp=none'] if identity == '-' else ['--options','runtime','--timestamp']
+    if identifier:
+        flags += ['--identifier',identifier]
+    run('/usr/bin/codesign','--force','--sign',identity,*flags,p)
     run('/usr/bin/codesign','--verify','--strict',p)
 
 if digest(upstream/'rpc-auth-v1.patch') != meta['patch_sha256']:
@@ -78,9 +82,14 @@ with tempfile.TemporaryDirectory(prefix='mac-',dir=cache) as work:
     signflags='-s -w -X easytier.desktop/internal/coreadapter.DarwinManifestSHA256='+digest(manifest)
     run(go,'vet','-buildvcs=false','-tags=macbundle',project,'./cmd/desktop')
     run(go,'build','-trimpath','-buildvcs=false','-tags=macbundle','-ldflags='+signflags,'-o',helper,project)
-    sign(helper)
+    sign(helper, 'com.easytier.desktop.network')
+    launch = contents/'Library/LaunchDaemons'
+    launch.mkdir(parents=True)
+    plist = 'com.easytier.desktop.network.plist'
+    shutil.copyfile(root/'packaging/macos'/plist, launch/plist)
+    run('plutil','-lint',launch/plist)
     run(go,'build','-trimpath','-buildvcs=false',
-        '-ldflags=-s -w -X main.helperSHA256='+digest(helper),'-o',gui,'./cmd/desktop')
+        '-ldflags=-s -w','-o',gui,'./cmd/desktop')
     iconset=tmp/'App.iconset'
     iconset.mkdir()
     generator=tmp/'icon.go'
@@ -112,6 +121,8 @@ func main(){
         NSLocalNetworkUsageDescription='连接你配置的 EasyTier 网络并发现局域网中的在线节点。')))
     sign(bundle)
     run('/usr/bin/codesign','--verify','--deep','--strict',bundle)
+    if identity != '-':
+        subprocess.run([gui,'--self-test'],env=dict(env,EASYTIER_VERIFY_SIGNING='1'),check=True)
     output=tmp/'bundle.zip'
     run('ditto','-c','-k','--norsrc','--keepParent',bundle,output)
     os.replace(output,archive)

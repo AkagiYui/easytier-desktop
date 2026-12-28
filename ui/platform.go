@@ -39,3 +39,12 @@ func (a *App) HelperFailed(message string) {
 		a.updateTray()
 	})
 }
+
+// ShowNetworkApproval runs on the window thread, including on a hidden launch.
+func (a *App) ShowNetworkApproval(open func()) {
+	a.openNetworkApproval = open
+	a.showWindow()
+}
+func (a *App) NetworkApproved() {
+	a.win.Update(func() { a.openNetworkApproval = nil; go a.refresh() })
+}

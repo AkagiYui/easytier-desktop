@@ -36,6 +36,7 @@ type App struct {
 	reviewFeatures, portalInitialized         bool
 	derp                                      derpDraft
 	launchFailure                             string
+	openNetworkApproval                       func()
 	confirmExit, exitApproved, confirmDiscard bool
 	confirmExport                             bool
 	exportProfile                             Profile
@@ -490,12 +491,17 @@ func (a *App) view(c *ui.Context) {
 				}
 			}
 			ui.Scroll(c.Key("body-" + body)).Grow(1).MinHeight(0).Padding(gutter(c)).Gap(gap).Children(func() {
-				if !a.connected && a.connectionStatus == "exited" {
+				if a.openNetworkApproval != nil {
+					a.banner(c, "需要允许网络组件在后台运行", "请在「系统设置 → 通用 → 登录项与扩展」中打开 EasyTier Desktop 的后台权限。系统可能显示开发者名称。批准后将自动继续。", kit.ColorWarning)
+					if action(c, "approve-network", "打开系统设置", kit.ButtonPrimary, nil, false) {
+						a.openNetworkApproval()
+					}
+				} else if !a.connected && a.connectionStatus == "exited" {
 					a.banner(c, "网络进程已退出", a.connectionProblem, kit.ColorWarning)
 				} else if !a.connected {
 					message := "正在检查网络组件，请等待授权完成。"
 					if isMac {
-						message = "请在 macOS 授权框中允许创建虚拟网卡，随后会自动检查网络组件。"
+						message = "正在连接 macOS 网络组件。"
 					}
 					a.banner(c, "等待网络进程启动", message, kit.ColorWarning)
 

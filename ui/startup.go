@@ -64,9 +64,13 @@ func (a *App) startupSettings(c *ui.Context) {
 	card(c, func() {
 		section(c, "启动设置", "在「我的网络」中可为每个网络单独开启「启动时连接」。")
 		login, hidden := a.openAtLogin, a.startup.Hidden
+		loginHint := "使用当前账户登录系统时启动 EasyTier Desktop。系统仍可能要求管理员授权。"
+		if isMac {
+			loginHint = "登录时启动 EasyTier Desktop。请保持网络组件的后台运行权限开启。"
+		}
 		form.Switch(c.Key("open-at-login"), form.SwitchOptions{
 			On: &login, Label: "登录后自动启动", OnChange: a.setLogin, Disabled: a.login == nil,
-			Description: "使用当前账户登录系统时启动 EasyTier Desktop。系统仍可能要求管理员授权。",
+			Description: loginHint,
 		})
 		hint := "启动后仅显示系统托盘图标。单击图标或再次打开应用即可显示窗口。"
 		if isMac {

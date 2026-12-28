@@ -1,6 +1,6 @@
 //go:build darwin && macbundle
 
-// The authorized helper has no GUI and accepts only a PID and a random session ID.
+// launchd starts this helper on demand. Only a verified GUI can open a session.
 package main
 
 import (
@@ -11,17 +11,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
-	"time"
 
 	"easytier.desktop/internal/configstore"
 	"easytier.desktop/internal/coreadapter"
 	"easytier.desktop/internal/ipc"
+	"easytier.desktop/internal/macservice"
 	"easytier.desktop/internal/platform"
 	"easytier.desktop/internal/service"
 	"easytier.desktop/internal/supervisor"
-	"golang.org/x/sys/unix"
 )
 
 //go:embed bin/easytier-core bin/easytier-cli bin/manifest.json
@@ -76,20 +74,16 @@ func run() error {
 		}
 		return service.ProbeLocalRPC(context.Background(), a, dir)
 	}
-	if os.Geteuid() != 0 || len(os.Args) != 3 || !configstore.ValidID(os.Args[2]) {
-		return errors.New("无效的网络进程授权")
+	if os.Geteuid() != 0 || len(os.Args) != 1 {
+		return errors.New("网络组件只能由 macOS 按需启动")
 	}
-	pid, err := strconv.Atoi(os.Args[1])
-	if err != nil || pid < 2 || pid > 1<<31-1 {
-		return errors.New("窗口进程无效")
-	}
-	parent, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	if err != nil || int(parent.Proc.P_pid) != pid || parent.Eproc.Ucred.Uid == 0 {
-		return errors.New("无法验证窗口进程")
-	}
-	uid := parent.Eproc.Ucred.Uid
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer cancel()
+	return macservice.Serve(ctx, session)
+}
+func session(ctx context.Context, pid int, uid uint32, root string) error {
 	const base = "/private/var/db"
-	if err = platform.SecureDirectory(base); err != nil {
+	if err := platform.SecureDirectory(base); err != nil {
 		return err
 	}
 	lock, err := supervisor.AcquireLock(filepath.Join(base, "EasyTierDesktop.lock"))
@@ -97,7 +91,7 @@ func run() error {
 		return errors.New("另一网络进程正在运行，请稍后重试")
 	}
 	defer lock()
-	root := filepath.Join(base, "et-"+os.Args[2])
+
 	if err = os.Mkdir(root, 0700); err != nil {
 		return err
 	}
@@ -113,6 +107,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("无法读取本机加密配置，原文件已保留。%w", err)
 	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	s, err := service.New(service.Options{Profiles: profiles, Trusted: true, BinaryDir: bin, StateDir: filepath.Join(root, "state")})
 	if err != nil {
 		return err
@@ -126,23 +123,5 @@ func run() error {
 	if err = os.Chmod(root, 0711); err != nil {
 		return err
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	defer cancel()
-	go func() {
-		ticker := time.NewTicker(350 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			current, e := unix.SysctlKinfoProc("kern.proc.pid", pid)
-			if e != nil || current.Proc.P_starttime != parent.Proc.P_starttime || current.Eproc.Ucred.Uid != uid {
-				cancel()
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
 	return ipc.ServeSession(ctx, pid, ipc.Options{Endpoint: filepath.Join(root, "helper.sock"), AllowedUID: uid, Handler: s.Handle})
 }
